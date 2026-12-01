@@ -147,8 +147,6 @@
                          Microsoft sites it signs you in to right under it; then the switch, a setting of its own;
                          then your Profiles (ProfileData.cs), whose browsing this is. -->
                     <StackPanel x:Name="AccountsPage" Spacing="12" Visibility="Collapsed">
-                        <TextBlock Style="{StaticResource SettingsIntroStyle}"
-                                   Text="Drift signs you in to Outlook, Office and other Microsoft sites with your Windows account." />
                         <local:SettingsGroup>
                             <Grid Padding="16" ColumnSpacing="16">
                                 <Grid.ColumnDefinitions>
@@ -255,12 +253,8 @@
                         <StackPanel Spacing="12" Margin="0,12,0,0">
                             <TextBlock Text="Swiping" Style="{StaticResource SettingsCaptionStyle}" />
                             <local:SettingsGroup>
-                                <local:SettingsRow Header="Slide the page with your fingers when you swipe back or forward"
-                                                   Description="When off, an arrow shows at the side instead">
-                                    <ToggleSwitch x:Name="SwipePageToggle" Toggled="SwipePageToggle_Toggled" />
-                                </local:SettingsRow>
                                 <local:SettingsRow Header="Swipe back closes a tab a link opened"
-                                                   Description="Back to the tab you were on, as Safari and Arc do">
+                                                   Description="You’re back on the tab that opened it">
                                     <ToggleSwitch x:Name="SwipeClosesToggle" Toggled="SwipeClosesToggle_Toggled" />
                                 </local:SettingsRow>
                             </local:SettingsGroup>
@@ -343,8 +337,6 @@
 
                     <!-- Shortcuts -->
                     <StackPanel x:Name="ShortcutsPage" Spacing="12" Visibility="Collapsed">
-                        <TextBlock Style="{StaticResource SettingsIntroStyle}"
-                                   Text="Click a shortcut, then press the keys you'd like instead. Press Esc to cancel." />
                         <TextBox x:Name="ShortcutSearchBox" PlaceholderText="Search shortcuts" IsSpellCheckEnabled="False"
                                  AutomationProperties.Name="Search shortcuts" TextChanged="ShortcutSearch_TextChanged" />
                         <!-- A section per group (ShortcutAction.Group), each a caption over its card (BuildShortcuts). -->
@@ -405,7 +397,7 @@
                         <TextBlock Text="Passwords and forms" Style="{StaticResource SettingsCaptionStyle}" Margin="4,8,0,-6" />
                         <local:SettingsGroup>
                             <local:SettingsRow Header="Offer to save passwords"
-                                               Description="Drift asks when you sign in, then fills them in next time. They stay on this PC.">
+                                               Description="Your passwords stay on this PC">
                                 <ToggleSwitch x:Name="PasswordsToggle" Toggled="PasswordsToggle_Toggled" />
                             </local:SettingsRow>
                             <local:SettingsRow Header="Fill in forms"

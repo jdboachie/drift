@@ -9,9 +9,6 @@ namespace Drift;
 /// is decided as Drift's Library swipe decides it (LibrarySwipe.Opens): a flick goes the way it was flicked, and a
 /// slower swipe goes through only if the arrow's all the way in. Its way is set by its first movement; coming back
 /// the other way takes it back to nothing, never to the other way.
-/// Or (ForPage) the page itself moves with the fingers, as Safari's does, on WebKit's measures
-/// (ViewGestureController.cpp, SwipeProgressTrackerMac.mm): from 15 in, one for one, and let go, it goes through if
-/// where it's heading in 0.3s is past 187.5 (or half a narrow page).
 /// </summary>
 public sealed class SwipeNav
 {
@@ -30,42 +27,12 @@ public sealed class SwipeNav
     /// <summary>The fingers' speed is measured over this last stretch of the swipe, as the Library's is.</summary>
     private const double SpeedOverMs = 100;
 
-    /// <summary>Travel before the page moves: WebKit's minimumHorizontalSwipeDistance.</summary>
-    public const double PageStartAfter = 15;
-
-    /// <summary>How far the page must be heading to go through: WebKit's completionThresholdPoints…</summary>
-    public const double PageThrough = 187.5;
-
-    /// <summary>…or this share of a narrower page (maximumCompletionThresholdRatio).</summary>
-    public const double PageThroughMostShare = 0.5;
-
-    /// <summary>How far ahead, in seconds, where it's heading is reckoned (kineticProjectionDuration).</summary>
-    public const double PageProjectSeconds = 0.3;
-
-    private readonly double _startAfter = StartAfter;
-    private readonly double? _pageWidth;
     private readonly double _completeAt;
     private double _moved;
     private readonly List<(double Ms, double Moved)> _trail = new();
 
     public SwipeNav(double screenLongSide) =>
         _completeAt = System.Math.Max(StartAfter * 2, screenLongSide * CompleteShare);
-
-    private SwipeNav(double pageWidth, bool _)
-    {
-        _pageWidth = pageWidth;
-        _startAfter = PageStartAfter;
-        _completeAt = PageStartAfter + System.Math.Min(PageThrough, pageWidth * PageThroughMostShare);
-    }
-
-    /// <summary>A swipe that moves the page itself, <paramref name="pageWidth"/> wide.</summary>
-    public static SwipeNav ForPage(double pageWidth) => new(pageWidth, true);
-
-    /// <summary>Whether it moves the page (ForPage), rather than bringing in an arrow.</summary>
-    public bool MovesPage => _pageWidth is not null;
-
-    /// <summary>How far the page has moved with the fingers: from nothing to its whole width.</summary>
-    public double PageOffset => System.Math.Clamp(_moved - _startAfter, 0, _pageWidth ?? 0);
 
     /// <summary>-1 back, 1 forward; 0 until it first moves.</summary>
     public int Direction { get; private set; }
@@ -87,10 +54,10 @@ public sealed class SwipeNav
         _trail.RemoveAll(t => ms - t.Ms > SpeedOverMs);
     }
 
-    public bool Showing => _moved > _startAfter;
+    public bool Showing => _moved > StartAfter;
 
     /// <summary>0 as the arrow shows, 1 where it's all the way in; more past that.</summary>
-    public double Progress => System.Math.Max(0, _moved - _startAfter) / (_completeAt - _startAfter);
+    public double Progress => System.Math.Max(0, _moved - StartAfter) / (_completeAt - StartAfter);
 
     /// <summary>
     /// The fingers' speed over the last tenth of a second, in DIPs a second: more than 0 is the swipe's own way,
@@ -107,16 +74,11 @@ public sealed class SwipeNav
     }
 
     /// <summary>The arrow's speed, in DIPs a second: the fingers', at the arrow's share of their travel.</summary>
-    public double ArrowSpeed => Progress < 1 ? Speed * ArrowTravel / (_completeAt - _startAfter) : 0;
+    public double ArrowSpeed => Progress < 1 ? Speed * ArrowTravel / (_completeAt - StartAfter) : 0;
 
-    /// <summary>
-    /// Let go now, does it go through? The arrow: a flick goes the way it was flicked; slower, if it's all the way in.
-    /// The page: if where it's heading is far enough.
-    /// </summary>
+    /// <summary>Let go now, does it go through? A flick goes the way it was flicked; slower, if it's all the way in.</summary>
     public bool GoesThrough =>
-        Showing && (MovesPage
-            ? PageOffset + Speed * PageProjectSeconds >= _completeAt - _startAfter
-            : System.Math.Abs(Speed) >= LibrarySwipe.FlickSpeed ? Speed > 0 : Progress >= 1);
+        Showing && (System.Math.Abs(Speed) >= LibrarySwipe.FlickSpeed ? Speed > 0 : Progress >= 1);
 
     /// <summary>How far in from the page's edge the arrow has come.</summary>
     public static double ArrowOffset(double progress)

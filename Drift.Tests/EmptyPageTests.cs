@@ -31,4 +31,13 @@ public class EmptyPageTests
         Assert.Equal(["Alt", "N"], rows[0].Keys);
         Assert.Equal(["Alt", "Shift", "N"], rows[1].Keys);
     }
+
+    [Fact]
+    public void A_shortcut_removed_in_Settings_leaves_its_row_out()
+    {
+        // The page teaches keys: a row with none teaches nothing.
+        Assert.Equal(["Reopen closed tab"], EmptyPage.Rows([], Reopen, anyClosed: true).Select(r => r.Label));
+        Assert.Equal(["Open a tab"], EmptyPage.Rows(NewTab, [], anyClosed: true).Select(r => r.Label));
+        Assert.Empty(EmptyPage.Rows([], [], anyClosed: true));
+    }
 }

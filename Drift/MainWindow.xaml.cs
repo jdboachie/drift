@@ -78,7 +78,8 @@ public sealed partial class MainWindow : Window
     // (a page can't wrap it to read the token) and ignores synthetic events.
     private static string InputScript()
     {
-        var keys = string.Join(",", Settings.Actions.Select(Settings.ShortcutFor).Concat(TabNumberKeys).Select(k =>
+        var set = Settings.Actions.Select(Settings.ShortcutFor).Where(k => k is not null).Select(k => k!.Value);
+        var keys = string.Join(",", set.Concat(TabNumberKeys).Select(k =>
             $"[{(int)k.Key},{(k.Ctrl ? "true" : "false")},{(k.Shift ? "true" : "false")},{(k.Alt ? "true" : "false")}]"));
         return """
             (() => {
@@ -1179,7 +1180,6 @@ public sealed partial class MainWindow : Window
         };
         // After the Peek interception, so it sees whether that cancelled the navigation.
         WireLoading(tab, core);
-        WireHistoryPictures(tab, core);
     }
 
     /// <summary>
@@ -1279,7 +1279,7 @@ public sealed partial class MainWindow : Window
         }
         NoteRecentTab(tab);
         PictureActiveSoon();
-        // Before they start loading: an unloaded page's last look, under it till it's drawn (SwipePage.cs).
+        // Before they start loading: an unloaded page's last look, under it till it's drawn (LastLooks.cs).
         ShowLastLooks();
         foreach (var page in _shownPages) LoadShown(page);
         SaveSessionSoon();
@@ -2819,7 +2819,7 @@ public sealed partial class MainWindow : Window
         Root.KeyboardAccelerators.Clear();
         foreach (var action in Settings.Actions)
         {
-            var shortcut = Settings.ShortcutFor(action);
+            if (Settings.ShortcutFor(action) is not { } shortcut) continue;
             var modifiers = VirtualKeyModifiers.None;
             if (shortcut.Ctrl) modifiers |= VirtualKeyModifiers.Control;
             if (shortcut.Shift) modifiers |= VirtualKeyModifiers.Shift;
@@ -3587,7 +3587,7 @@ public sealed partial class MainWindow : Window
     private static extern bool SetForegroundWindow(IntPtr hwnd);
 
     private static string ShortcutText(string id) =>
-        Settings.ShortcutFor(Settings.Actions.First(a => a.Id == id)).ToString();
+        Settings.ShortcutFor(Settings.Actions.First(a => a.Id == id))?.ToString() ?? "";
 
     /// <param name="args">"x,y,pageWidth,left,top,width,height" in CSS pixels (Core/PeekOrigin.cs). The view's width over the page's is the zoom.</param>
     private static void RecordLinkPress(BrowserTab tab, string args)
@@ -4809,5 +4809,5 @@ public sealed partial class MainWindow : Window
         if (shown) EmptyHints.Show(EmptyPage.Rows(ShortcutKeys("newtab"), ShortcutKeys("reopen"), _closedTabs.Count > 0));
     }
 
-    private static string[] ShortcutKeys(string id) => Settings.ShortcutFor(Settings.Actions.First(a => a.Id == id)).Parts().ToArray();
+    private static string[] ShortcutKeys(string id) => Settings.KeysFor(id);
 }

@@ -24,22 +24,12 @@ public sealed partial class SettingsWindow : Window
 {
     private static SettingsWindow? _open;
 
-    // Keys that already mean something everywhere text is edited.
-    private static readonly HashSet<Shortcut> Reserved = new()
-    {
-        new(VirtualKey.C, true, false, false), new(VirtualKey.V, true, false, false),
-        new(VirtualKey.X, true, false, false), new(VirtualKey.A, true, false, false),
-        new(VirtualKey.Z, true, false, false), new(VirtualKey.Y, true, false, false),
-        new(VirtualKey.F4, false, false, true),
-    };
-
     private static readonly string ResetGlyph = ((char)0xE7A7).ToString();
     private static readonly string RemoveGlyph = ((char)0xE74D).ToString();
 
     private bool _loading;
-    // The shortcut being recorded, and the row it's on.
-    private ShortcutAction? _recording;
-    private readonly Dictionary<string, (Button Button, SettingsRow Row, Button Reset)> _rows = new();
+    // Each shortcut's row, and the button showing its keys.
+    private readonly Dictionary<string, (Button Button, SettingsRow Row)> _rows = new();
     // Each group's section (its caption and card) and its shortcuts, for the search to hide.
     private readonly List<(StackPanel Section, SettingsGroup Card, List<ShortcutAction> Actions)> _shortcutSections = [];
 
@@ -117,7 +107,6 @@ public sealed partial class SettingsWindow : Window
         SplitVerticalChoice.IsChecked = !settings.SplitPagesSideBySide;
         SplitHorizontalChoice.IsChecked = settings.SplitPagesSideBySide;
         RecentTabsToggle.IsOn = settings.CtrlTabRecentOrder;
-        SwipePageToggle.IsOn = settings.SwipeMovesPage;
         SwipeClosesToggle.IsOn = settings.SwipeBackClosesOpened;
         SwitchToNewTabsToggle.IsOn = settings.SwitchToNewTabs;
         RemindersToggle.IsOn = settings.MeetingReminders;
@@ -156,7 +145,6 @@ public sealed partial class SettingsWindow : Window
     private void Page_Checked(object sender, RoutedEventArgs e)
     {
         if (sender is not RadioButton tab || tab.Tag is not string page) return;
-        StopRecording();
         PageTitle.Text = AutomationProperties.GetName(tab);
         if (page == "general" && PreviewList is not null) ShowPreviews();
         GeneralPage.Visibility = page == "general" ? Visibility.Visible : Visibility.Collapsed;
@@ -314,13 +302,6 @@ public sealed partial class SettingsWindow : Window
         if (_loading || RecentTabsToggle.IsOn == Settings.Current.CtrlTabRecentOrder) return;
         var on = RecentTabsToggle.IsOn;
         Settings.Update(s => s.CtrlTabRecentOrder = on);
-    }
-
-    private void SwipePageToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (_loading || SwipePageToggle.IsOn == Settings.Current.SwipeMovesPage) return;
-        var on = SwipePageToggle.IsOn;
-        Settings.Update(s => s.SwipeMovesPage = on);
     }
 
     private void SplitRowsChoice_Picked(object? sender, EventArgs e)
@@ -868,7 +849,6 @@ public sealed partial class SettingsWindow : Window
     private void AddShortcutRow(SettingsGroup card, ShortcutAction action)
     {
         var row = new SettingsRow { Header = action.Name };
-
         var button = new Button
         {
             MinWidth = 120,
@@ -877,38 +857,14 @@ public sealed partial class SettingsWindow : Window
             HorizontalContentAlignment = HorizontalAlignment.Center,
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"{action.Name} shortcut");
-        button.Click += (_, _) =>
+        button.Click += async (_, _) =>
         {
-            if (_recording == action) StopRecording();
-            else StartRecording(action);
-        };
-        button.PreviewKeyDown += Shortcut_PreviewKeyDown;
-        // While recording, Profile and Enter are keys to record, not clicks.
-        button.PreviewKeyUp += (_, e) => { if (_recording is not null) e.Handled = true; };
-        button.LostFocus += (_, _) => { if (_recording == action) StopRecording(); };
-
-        var reset = new Button
-        {
-            Content = new FontIcon { Glyph = ResetGlyph, FontSize = 12 },
-            Width = 32,
-            Height = 32,
-            Padding = new Thickness(0),
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-            BorderThickness = new Thickness(0),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        ToolTipService.SetToolTip(reset, $"Reset to {action.Default}");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(reset, $"Reset {action.Name} shortcut");
-        reset.Click += (_, _) =>
-        {
-            StopRecording();
-            Settings.SetShortcut(action, null);
+            await ShortcutDialog.EditAsync(Content.XamlRoot, action);
             ShowShortcut(action);
         };
-        row.Trailing = WithSlot(button, reset);
-
+        row.Trailing = button;
         card.Children.Add(row);
-        _rows[action.Id] = (button, row, reset);
+        _rows[action.Id] = (button, row);
         ShowShortcut(action);
     }
 
@@ -927,7 +883,7 @@ public sealed partial class SettingsWindow : Window
             var shown = 0;
             foreach (var action in actions)
             {
-                var matches = ShortcutSearch.Matches(query, action.Name, action.Group, Settings.ShortcutFor(action).ToString());
+                var matches = ShortcutSearch.Matches(query, action.Name, action.Group, Settings.ShortcutFor(action)?.ToString() ?? "");
                 _rows[action.Id].Row.Visibility = matches ? Visibility.Visible : Visibility.Collapsed;
                 if (matches) shown++;
             }
@@ -937,97 +893,18 @@ public sealed partial class SettingsWindow : Window
         ShortcutsEmpty.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>The row at rest: its keys as keycaps, and the reset button if it's been changed.</summary>
-    private void ShowShortcut(ShortcutAction action, string? message = null)
+    /// <summary>A shortcut's row: its keys as keycaps, or None once it's been removed. Changing it is the dialog's (ShortcutDialog).</summary>
+    private void ShowShortcut(ShortcutAction action)
     {
-        var (button, row, reset) = _rows[action.Id];
-        var shortcut = Settings.ShortcutFor(action);
-        button.Content = new Keycaps(shortcut.Parts());
-        reset.Visibility = shortcut == action.Default ? Visibility.Collapsed : Visibility.Visible;
-        row.Description = message;
+        var (button, _) = _rows[action.Id];
+        button.Content = Settings.ShortcutFor(action) is { } shortcut
+            ? new Keycaps(shortcut.Parts())
+            : new TextBlock { Text = "None", FontSize = 12, Foreground = (Brush)Application.Current.Resources["DriftSecondaryTextBrush"] };
         ResetAllButton.IsEnabled = Settings.Actions.Any(a => Settings.ShortcutFor(a) != a.Default);
-    }
-
-    private void StartRecording(ShortcutAction action)
-    {
-        StopRecording();
-        _recording = action;
-        var (button, row, _) = _rows[action.Id];
-        button.Content = new TextBlock { Text = "Press keys…", FontSize = 12 };
-        row.Description = null;
-        button.Focus(FocusState.Programmatic);
-    }
-
-    private void StopRecording(string? message = null)
-    {
-        if (_recording is not { } action) return;
-        _recording = null;
-        ShowShortcut(action, message);
-    }
-
-    private void Shortcut_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        if (_recording is not { } action) return;
-        e.Handled = true;
-        var (button, row, _) = _rows[action.Id];
-
-        if (e.Key == VirtualKey.Escape)
-        {
-            StopRecording();
-            return;
-        }
-
-        static bool Down(VirtualKey key) =>
-            InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
-        var ctrl = Down(VirtualKey.Control);
-        var shift = Down(VirtualKey.Shift);
-        var alt = Down(VirtualKey.Menu);
-
-        // Modifiers on their own: show them as they're held, and wait for the key.
-        if (e.Key is VirtualKey.Control or VirtualKey.LeftControl or VirtualKey.RightControl
-            or VirtualKey.Shift or VirtualKey.LeftShift or VirtualKey.RightShift
-            or VirtualKey.Menu or VirtualKey.LeftMenu or VirtualKey.RightMenu
-            or VirtualKey.LeftWindows or VirtualKey.RightWindows)
-        {
-            var held = new List<string>();
-            if (ctrl) held.Add("Ctrl");
-            if (alt) held.Add("Alt");
-            if (shift) held.Add("Shift");
-            button.Content = held.Count == 0 ? new TextBlock { Text = "Press keys…", FontSize = 12 } : new Keycaps(held.Append("…"));
-            return;
-        }
-
-        void Explain(string why) => row.Description = why;
-
-        if (Shortcut.KeyName(e.Key) is null)
-        {
-            Explain("Use a letter, number, function key, Tab or punctuation key");
-            return;
-        }
-        var shortcut = new Shortcut(e.Key, ctrl, shift, alt);
-        if (!ctrl && !alt && !shortcut.IsFunctionKey)
-        {
-            Explain("Shortcuts need Ctrl or Alt");
-            return;
-        }
-        if (Reserved.Contains(shortcut))
-        {
-            Explain($"{shortcut} is already used everywhere in Windows");
-            return;
-        }
-        if (Settings.ActionFor(shortcut) is { } other && other != action)
-        {
-            StopRecording($"{shortcut} is already used for {other.Name.ToLowerInvariant()}");
-            return;
-        }
-
-        Settings.SetShortcut(action, shortcut);
-        StopRecording();
     }
 
     private async void ResetAll_Click(object sender, RoutedEventArgs e)
     {
-        StopRecording();
         if (Warnings.ResetShortcuts(Settings.Current.Shortcuts.Count) is { } warning
             && !await ConfirmDialog.AskAsync(Content.XamlRoot, warning)) return;
         Settings.Update(s => s.Shortcuts.Clear());

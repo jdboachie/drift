@@ -201,5 +201,5 @@ public sealed partial class MainWindow
 
     /// <summary>The shortcut New Tab shows at its end while hovered, like Arc's.</summary>
     private static string NewTabHintText() =>
-        KeyHint.From(Settings.ShortcutFor(Settings.Actions.First(a => a.Id == "newtab")).ToString());
+        KeyHint.From(Settings.ShortcutFor(Settings.Actions.First(a => a.Id == "newtab"))?.ToString());
 }

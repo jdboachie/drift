@@ -69,6 +69,10 @@ Rules learned from building Drift, each with why. Read before building or changi
   Why: opening a tab already lives on the sidebar's New Tab, + and the address box (one surface per action); the page's job is to teach the keys. No other browser shows a hint here (Arc and Zen leave the page blank, Chrome and Safari never let it empty), but a blank page gives nothing to someone who doesn't know the keys. A row greyed out for nothing to reopen would be faded text, so it's left out instead.
   <!-- 2026-11-27: "we need to redesign the empty state screen (Press Ctrl + T to open a tab)" · after research and three rounds of prototypes: "just the quiet version (from teh first prototypes). no profile icon above" · "should they be buttons tho (i'm leaning towards the first one)", then "go ahead" on quiet text -->
 
+- **A shortcut is changed in a dialog of its own (`ShortcutDialog`): its name, its keys as large keycaps (`Keycaps`, large), ⌫ to leave it with none, Reset to its default, and Done (or Enter).** A key held shows pressed in and rises when let go (a face over a fixed base: only the face moves). Keys that can't be used stay where they are, red, with why above them, and Done is off till something usable is pressed, as PowerToys' and Raycast's recorders leave them; they shake once as they're refused, never again on key repeat. Nothing is kept till Done; Esc keeps nothing. Reset lives only in the dialog. Done is the Windows accent colour (`AccentButtonStyle`), not the reference's black. Settings › Shortcuts stays grouped as Tabs, Page, Library and Window.
+  Why: the user's reference screenshot; on a refusal, "they should remain", checked against PowerToys' source (its keys' Invalid state) and Raycast's manual (keys highlight red), neither of which snaps back to the old keys.
+  <!-- 2026-12-01: "changing/setting a shortcut should look like this: [screenshot]" · "do both 1 and 2" (shake, pressed keys) · "when the keys shake, they should remain... idk is this the pattern? i'm sure i'm wrong so check first" · "yes they should use windows accent color and no the current grouping is fine" -->
+
 - **Every popup and flyout has rounded corners (8px). A custom `FlyoutPresenter` style must set `CornerRadius`**, since its own style drops the default. Checked by `Drift.Tests/PopupStyleTests.cs`.
   Why: a popup with sharp corners looks broken next to the rest.
   <!-- 2026-11-17: "it also opens with sharp borders" (the Change icon popover) -->
@@ -153,6 +157,10 @@ Rules learned from building Drift, each with why. Read before building or changi
 - **A new place that offers actions on something (a hover list, a pill, a command) follows the same rules as that thing's right-click menu.** Live folders never offer New tab.
   Why: the same thing shouldn't allow different actions depending on where you click.
   <!-- 2026-11-17: "isn't it weird that its supposedly affording me the ability to add a custom tab to a live folder??" -->
+
+- **A two-finger swipe back or forward brings in Chrome's and Edge's arrow from the side of the page; the page itself never slides with the fingers, as Safari's does, and there's no setting for it.**
+  Why: the sliding page is a Mac gesture; on Windows it feels foreign.
+  <!-- 2026-12-01: "remove the page slide.. its foreign on windows" -->
 
 - **Never add buttons or menu items for features Drift doesn't have yet; put the feature in `Drift/ROADMAP.md`.**
   Why: a button that leads nowhere promises something Drift can't do.

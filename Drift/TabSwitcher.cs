@@ -80,8 +80,7 @@ public sealed partial class MainWindow
     /// <summary>Whether the keys held with Tab for the shortcut (Ctrl, as set) are still down.</summary>
     private static bool HoldingSwitcherKeys()
     {
-        var keys = Settings.ShortcutFor(Settings.Actions.First(a => a.Id == "nexttab"));
-        if (!keys.Ctrl && !keys.Alt) return false;
+        if (Settings.ShortcutFor(Settings.Actions.First(a => a.Id == "nexttab")) is not { } keys || (!keys.Ctrl && !keys.Alt)) return false;
         return (!keys.Ctrl || IsKeyDown(VkControl)) && (!keys.Alt || IsKeyDown(VkMenu));
     }
 
@@ -206,8 +205,8 @@ public sealed partial class MainWindow
         {
             var reply = await core.CallDevToolsProtocolMethodAsync("Page.captureScreenshot", """{"format":"jpeg","quality":70}""");
             var bytes = Convert.FromBase64String(JsonDocument.Parse(reply).RootElement.GetProperty("data").GetString()!);
-            // As it last looked, for when it loads again after being unloaded (SwipePage.cs).
-            if (Uri.TryCreate(tab.Url, UriKind.Absolute, out var at)) PicturesOf(tab).LastLook = (bytes, at.AbsoluteUri);
+            // As it last looked, for when it loads again after being unloaded (LastLooks.cs).
+            if (Uri.TryCreate(tab.Url, UriKind.Absolute, out var at)) _lastLooks.AddOrUpdate(tab, new LastLook(bytes, at.AbsoluteUri));
             using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
             using (var writer = new Windows.Storage.Streams.DataWriter(stream))
             {

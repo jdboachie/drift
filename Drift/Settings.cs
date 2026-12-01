@@ -134,11 +134,6 @@ internal sealed class SettingsData
     /// <summary>Ctrl+Tab goes by the tabs used last (TabSwitcher.cs); off, down the sidebar.</summary>
     public bool CtrlTabRecentOrder { get; set; } = true;
     /// <summary>
-    /// A two-finger swipe back or forward moves the page with the fingers, over a picture of the page it's going to, as
-    /// Safari does (SwipePage.cs); off, an arrow comes in from the edge, as in Chrome (Swipe.cs).
-    /// </summary>
-    public bool SwipeMovesPage { get; set; }
-    /// <summary>
     /// Swiping back on a tab a link opened, from its first page (nowhere back to go), closes it and brings back the
     /// tab whose link opened it, as Safari and Arc do (Swipe.cs).
     /// </summary>
@@ -229,8 +224,16 @@ internal static class Settings
 
     public static event Action? Changed;
 
-    public static Shortcut ShortcutFor(ShortcutAction action) =>
-        Current.Shortcuts.TryGetValue(action.Id, out var text) && Shortcut.Parse(text) is { } custom ? custom : action.Default;
+    /// <summary>The keys for an action: its default, the ones it was given, or none (removed: saved as "").</summary>
+    public static Shortcut? ShortcutFor(ShortcutAction action)
+    {
+        if (!Current.Shortcuts.TryGetValue(action.Id, out var text)) return action.Default;
+        if (text.Length == 0) return null;
+        return Shortcut.Parse(text) ?? action.Default;
+    }
+
+    /// <summary>The keys an action's shortcut shows as ("Ctrl", "T"); none for one that's been removed.</summary>
+    public static string[] KeysFor(string id) => ShortcutFor(Actions.First(a => a.Id == id))?.Parts().ToArray() ?? [];
 
     public static ShortcutAction? ActionFor(Shortcut shortcut) => Actions.FirstOrDefault(a => ShortcutFor(a) == shortcut);
 
@@ -241,10 +244,11 @@ internal static class Settings
         Changed?.Invoke();
     }
 
+    /// <summary>An action's keys from now on; null, it has none.</summary>
     public static void SetShortcut(ShortcutAction action, Shortcut? shortcut) => Update(s =>
     {
-        if (shortcut is null || shortcut == action.Default) s.Shortcuts.Remove(action.Id);
-        else s.Shortcuts[action.Id] = shortcut.Value.ToString();
+        if (shortcut == action.Default) s.Shortcuts.Remove(action.Id);
+        else s.Shortcuts[action.Id] = shortcut?.ToString() ?? "";
     });
 
     private static SettingsData Load()

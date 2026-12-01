@@ -16,17 +16,15 @@ namespace Drift;
 /// Two-finger swipes on a touchpad: back and forward (Core/SwipeNav.cs). WinUI's WebView2 hands them to the page as
 /// sideways scrolling, never as Chromium's own swipe, so each page reports them (SwipeScript): "swipe:dx" as the
 /// fingers move, in screen pixels, and "swipe:end" when they stop ("swipe:cancel" if the page took them after all).
-/// The arrow comes in from the edge of the page's card (SwipeArrowView); or, with Settings › Tabs' "Slide the page",
-/// the page itself moves aside over a picture of the one it's going to, as Safari's does (PageCardView, SwipePage.cs).
+/// The arrow comes in from the edge of the page's card (SwipeArrowView), as in Chrome and Edge. The page itself never
+/// slides with the fingers, as Safari's does: that's foreign on Windows.
 /// </summary>
 public sealed partial class MainWindow
 {
     private SwipeNav? _swipe;
     private WebView2? _swipeView;
     private SwipeArrowView? _swipeArrow;
-    private PageCardView? _swipeCard;    // the card whose page the swipe moves, when it moves the page (SwipePage.cs)
-    private int _swipeCount;             // so a page settling after one swipe leaves the next one be
-    private bool _swipeNowhere;          // this swipe's way has nowhere to go (no page back, or forward)
+    private bool _swipeNowhere;         // this swipe's way has nowhere to go (no page back, or forward)
     private BrowserTab? _swipeTab;       // the tab swiped on (null in Peek)
     private BrowserTab? _swipeCloses;    // swiping back closes the tab, back to this one, the tab whose link opened it
     private DispatcherQueueTimer? _swipeLost;
@@ -109,7 +107,7 @@ public sealed partial class MainWindow
         if (_swipeNowhere || _swipe is null) return;
         var ms = _libraryClock.Elapsed.TotalMilliseconds;
         _swipe.Move(pixels / (view.XamlRoot?.RasterizationScale ?? 1), ms);
-        SwipeLog($"page swipe {pixels:0.#} moved {_swipe.Progress:0.###} speed {_swipe.Speed:0}{(_swipe.MovesPage ? " page" : "")}");
+        SwipeLog($"page swipe {pixels:0.#} moved {_swipe.Progress:0.###} speed {_swipe.Speed:0}");
         if (_swipe.Direction == 0) return;
         var closes = _swipe.Direction < 0 && !view.CanGoBack && _swipeCloses is not null;
         if (!(_swipe.Direction < 0 ? view.CanGoBack || closes : view.CanGoForward))
@@ -117,33 +115,16 @@ public sealed partial class MainWindow
             _swipeNowhere = true;
             return;
         }
-        if (_swipeCard is { } card) card.FollowSwipe(_swipe.PageOffset);
-        else _swipeArrow?.Follow(_swipe.Direction, _swipe.Progress, _swipe.GoesThrough, closes);
+        _swipeArrow?.Follow(_swipe.Direction, _swipe.Progress, _swipe.GoesThrough, closes);
     }
 
-    /// <summary>
-    /// A swipe's first movement: it moves the page if that's the setting and there's a picture of the page it's going
-    /// to (only pages left while Drift was running have one); otherwise it brings in the arrow.
-    /// </summary>
+    /// <summary>A swipe's first movement: it brings in the arrow.</summary>
     private void StartSwipe(BrowserTab? tab, WebView2 view, int way)
     {
         _swipeTab = tab;
         _swipeCloses = way < 0 && !view.CanGoBack ? OpenerToSwipeBackTo(tab) : null;
-        var card = CardOf(view);
-        var canGo = way < 0 ? view.CanGoBack : view.CanGoForward;
-        var pictures = tab is null ? null : PicturesOf(tab);
-        var bytes = pictures?.Of(way < 0 ? pictures.Back : pictures.Forward);
-        if (Settings.Current.SwipeMovesPage && canGo && bytes is not null && card is { PageWidth: > 0 })
-        {
-            _swipeCount++;
-            _swipe = SwipeNav.ForPage(card.PageWidth);
-            _swipeCard = card;
-            card.BeginSwipe(way, null);
-            ShowSwipePicture(card, bytes, _swipeCount);
-            return;
-        }
         _swipe = new SwipeNav(ScreenLongSide());
-        _swipeArrow = card?.Swipe;
+        _swipeArrow = CardOf(view)?.Swipe;
     }
 
     /// <summary>
@@ -166,27 +147,17 @@ public sealed partial class MainWindow
         RemoveTab(tab);
     }
 
-    /// <summary>The picture, once it's ready to draw (a frame or two), if it's still the same swipe.</summary>
-    private async void ShowSwipePicture(PageCardView card, byte[] bytes, int swipe)
-    {
-        if (await DrawableAsync(bytes) is { } picture && swipe == _swipeCount) card.SwipePictureReady(picture);
-    }
-
-    /// <summary>
-    /// Let go far enough or flicked, the page goes back or forward; otherwise the arrow springs back out, or the page
-    /// back into place.
-    /// </summary>
+    /// <summary>Let go far enough or flicked, the page goes back or forward; otherwise the arrow springs back out.</summary>
     private void EndSwipe(bool letGo)
     {
         _swipeLost?.Stop();
-        var (swipe, view, arrow, card) = (_swipe, _swipeView, _swipeArrow, _swipeCard);
+        var (swipe, view, arrow) = (_swipe, _swipeView, _swipeArrow);
         var nowhere = _swipeNowhere;
         var (tab, closesTo) = (_swipeTab, _swipeCloses);
         _swipeTab = _swipeCloses = null;
         _swipe = null;
         _swipeView = null;
         _swipeArrow = null;
-        _swipeCard = null;
         _swipeNowhere = false;
         if (swipe is null) return;
         var through = letGo && !nowhere && swipe.GoesThrough && view is not null;
@@ -194,49 +165,12 @@ public sealed partial class MainWindow
         FlushSwipeLog();
         if (through)
         {
-            // At once, as WebKit does, while the page is still moving.
             if (swipe.Direction < 0 && view!.CanGoBack) view.GoBack();
             else if (swipe.Direction < 0 && tab is not null && closesTo is not null) CloseToOpener(tab, closesTo);
             else if (swipe.Direction > 0 && view!.CanGoForward) view.GoForward();
+            arrow?.GoThrough();
         }
-        if (card is not null)
-        {
-            card.LetGoSwipe(through, swipe.Speed);
-            SettleSwipe(card, through ? view : null, _swipeCount);
-        }
-        else if (through) arrow?.GoThrough();
         else arrow?.Retract(swipe.ArrowSpeed);
-    }
-
-    /// <summary>
-    /// Once the page has got where it's going, and, if it went through, the page it went to has drawn (WebKit waits
-    /// for that too, at most 3s), the picture goes and the page's back in place.
-    /// </summary>
-    private async void SettleSwipe(PageCardView card, WebView2? wentFrom, int swipe)
-    {
-        var moving = Task.Delay(TimeSpan.FromMilliseconds(350));
-        if (wentFrom?.CoreWebView2 is { } core)
-        {
-            var arrived = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            void Completed(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs e) => arrived.TrySetResult(true);
-            // A page of the same document (sites that change page without loading one) has no load to wait for.
-            void Changed(CoreWebView2 sender, CoreWebView2SourceChangedEventArgs e)
-            {
-                if (!e.IsNewDocument) arrived.TrySetResult(true);
-            }
-            core.NavigationCompleted += Completed;
-            core.SourceChanged += Changed;
-            await Deadline.Within(arrived.Task, TimeSpan.FromSeconds(3), fallback: false);
-            // After the wait, not from inside the engine's call.
-            core.NavigationCompleted -= Completed;
-            core.SourceChanged -= Changed;
-            // Its first frame drawn.
-            await Deadline.Within(EvaluateAsync(core, "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(1))))", gesture: false),
-                TimeSpan.FromMilliseconds(400), fallback: null);
-        }
-        await moving;
-        // Unless another swipe has started on it since.
-        if (swipe == _swipeCount) card.EndSwipe();
     }
 
     /// <summary>The longer side of the screen the window is on, in DIPs: a swipe goes through at a share of it.</summary>
