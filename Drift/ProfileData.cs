@@ -37,6 +37,44 @@ public sealed partial class MainWindow
     /// <summary>The engine profile a tab's page runs in: its Profile's.</summary>
     private EngineProfile EngineOf(BrowserTab tab) => tab.Engine ?? (ProfileOf(tab) ?? _profile).Engine;
 
+    /// <summary>The Profile on screen, for Settings › Privacy to start on.</summary>
+    internal Profile ShownProfile => _profileShown;
+
+    /// <summary>
+    /// A Profile's engine profile, for Settings › Privacy to clear its data or read its site permissions: one of its
+    /// open pages', or else a hidden view's, started for the while and closed after, so no page needs to be open first.
+    /// </summary>
+    internal async Task<T> WithEngineAsync<T>(EngineProfile engine, Func<CoreWebView2Profile, Task<T>> use)
+    {
+        var open = AllTabs
+            .Where(t => string.Equals(EngineOf(t).Id, engine.Id, StringComparison.OrdinalIgnoreCase))
+            .Select(t => t.View.CoreWebView2)
+            .FirstOrDefault(c => c is not null);
+        if (open is not null) return await use(open.Profile);
+        var environment = await EnvironmentAsync();
+        var window = CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)WinRT.Interop.WindowNative.GetWindowHandle(this));
+        CoreWebView2Controller controller;
+        if (engine.IsEngineDefault) controller = await environment.CreateCoreWebView2ControllerAsync(window);
+        else
+        {
+            var options = environment.CreateCoreWebView2ControllerOptions();
+            options.ProfileName = engine.Id;
+            controller = await environment.CreateCoreWebView2ControllerAsync(window, options);
+        }
+        try
+        {
+            controller.IsVisible = false;
+            return await use(controller.CoreWebView2.Profile);
+        }
+        finally
+        {
+            controller.Close();
+        }
+    }
+
+    /// <summary>The history of the Profile on screen: the address bar's suggestions, site search and the Library's list.</summary>
+    private IEnumerable<HistoryEntry> ShownHistory => History.In(_profileShown.Engine.Id);
+
     /// <summary>
     /// A tab now in another Profile (Move to Profile): its page starts again in that one's engine profile, on the page
     /// it was on; now if it's showing, otherwise when it's next opened.
@@ -153,6 +191,7 @@ public sealed partial class MainWindow
             foreach (var tab in TabsIn(profile).ToList()) RemoveTab(tab, remember: false);
         });
         if (_sparePeekProfile == profile.Engine) DropSparePeekView();
+        History.Forget(profile.Engine.Id);
         if (_adBlocks.Remove(profile.Engine.Id, out var adBlock))
         {
             if (_adBlock == adBlock) _adBlock = null;

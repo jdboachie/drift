@@ -89,6 +89,20 @@ public class WarningsTests
     }
 
     [Fact]
+    public void Clearing_reads_the_ranges_as_Settings_words_them()
+    {
+        Assert.Equal("Cached images and files, from the last 24 hours.", Warnings.ClearData(["Cached images and files"], "The last 24 hours")!.Body);
+        Assert.Equal("Cached images and files, from all time.", Warnings.ClearData(["Cached images and files"], "Everything")!.Body);
+    }
+
+    [Fact]
+    public void With_more_than_one_Profile_it_names_the_one_being_cleared()
+    {
+        Assert.Equal("Clear browsing data in “Work”?", Warnings.ClearData(["Browsing history"], "Everything", profile: "Work")!.Title);
+        Assert.Equal("Clear browsing data?", Warnings.ClearData(["Browsing history"], "Everything", profile: null)!.Title);
+    }
+
+    [Fact]
     public void Resetting_shortcuts_asks_only_when_some_were_changed()
     {
         Assert.Null(Warnings.ResetShortcuts(0));

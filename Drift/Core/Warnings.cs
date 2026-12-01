@@ -62,8 +62,9 @@ public static class Warnings
         _ => new($"Leave {sites.Count} pages?", "Changes you made may not be saved.", "Leave"),
     };
 
-    /// <summary>Clearing what's ticked, from a time range ("Last hour", "All time"); null if nothing is ticked.</summary>
-    public static Warning? ClearData(IReadOnlyList<string> kinds, string range)
+    /// <summary>Clearing what's ticked, from a time range ("The last hour", "Everything"); null if nothing is ticked.</summary>
+    /// <param name="profile">The Profile being cleared, named when there's more than one; null otherwise.</param>
+    public static Warning? ClearData(IReadOnlyList<string> kinds, string range, string? profile = null)
     {
         if (kinds.Count == 0) return null;
         var names = kinds.Select((k, i) => i == 0 ? k : k.ToLowerInvariant()).ToList();
@@ -76,9 +77,11 @@ public static class Warnings
         };
         var when = range.ToLowerInvariant();
         if (when.StartsWith("last ")) when = "the " + when;
+        if (when == "everything") when = "all time";
         // The one that costs you something: said here, where you decide, rather than under the checkbox.
         var signsOut = kinds.Contains("Cookies and site data") ? " You'll be signed out of most sites." : "";
-        return new("Clear browsing data?", $"{list}, from {when}.{signsOut}", "Clear");
+        var title = profile is null ? "Clear browsing data?" : $"Clear browsing data in “{profile}”?";
+        return new(title, $"{list}, from {when}.{signsOut}", "Clear");
     }
 
     /// <summary>Resetting every shortcut; null if none were changed.</summary>

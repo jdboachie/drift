@@ -29,6 +29,9 @@ public sealed partial class MainWindow
     /// </summary>
     private BrowserTab? _pipOpening;
 
+    /// <summary>What's opening is Drift's own player for a video (PlayerScript), shaped like the video it asked for.</summary>
+    private bool _pipOpeningVideo;
+
     /// <summary>
     /// A page that asked for its own floating window just now (Document Picture-in-Picture), itself:
     /// Meet's Open picture-in-picture, say, not Drift asking it to on leaving. The page says so just
@@ -36,15 +39,64 @@ public sealed partial class MainWindow
     /// (PlayerWindow) rather than going the way of an ordinary new window, where the engine gave up on
     /// it ("no window") and the page's button did nothing.
     /// </summary>
-    private (BrowserTab Tab, DateTime At)? _pipAsked;
+    /// <remarks>Video: it's Drift's player, which a site's own picture-in-picture button opens (PipScript).</remarks>
+    private (BrowserTab Tab, DateTime At, bool Video)? _pipAsked;
 
-    /// <summary>Whether a new about:blank window from this tab is its floating window (and if so, it's taken).</summary>
-    private bool IsPipWindow(BrowserTab tab)
+    /// <summary>
+    /// Whether a new about:blank window from this tab is its floating window (and if so, it's taken);
+    /// shaped, when it's Drift's player for a video, which asks for its video's shape.
+    /// </summary>
+    private bool IsPipWindow(BrowserTab tab, out bool shaped)
     {
-        if (_pipOpening == tab) return true;
+        shaped = false;
+        if (_pipOpening == tab)
+        {
+            shaped = _pipOpeningVideo;
+            return true;
+        }
         if (_pipAsked is not { } asked || asked.Tab != tab || DateTime.UtcNow - asked.At > TimeSpan.FromSeconds(3)) return false;
         _pipAsked = null;
+        shaped = asked.Video;
         return true;
+    }
+
+    /// <summary>
+    /// Floats a video of this tab's in Drift's player, from Drift (the mini player, the right-click menu):
+    /// with a user gesture, and the window it opens taken as the player's. Any other floating window closes first.
+    /// </summary>
+    private async Task FloatVideoAsync(BrowserTab tab, string expression)
+    {
+        if (tab.View.CoreWebView2 is not { } core) return;
+        if (_pipTab is { } other && other != tab && AllTabs.Contains(other)) await EndPipAsync(other);
+        _pipOpening = tab;
+        _pipOpeningVideo = true;
+        try { await EvaluateAsync(core, expression, gesture: true); }
+        catch { }
+        finally
+        {
+            _pipOpening = null;
+            _pipOpeningVideo = false;
+        }
+    }
+
+    /// <summary>
+    /// The right-click menu's Picture in picture, on a video, opens Drift's player: the engine's own
+    /// item would open Chromium's window, which Drift never shows.
+    /// </summary>
+    private void PictureInPictureItem(CoreWebView2 core, CoreWebView2ContextMenuRequestedEventArgs e, BrowserTab? tab)
+    {
+        var items = e.MenuItems;
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (!items[i].Name.Contains("pictureinpicture", StringComparison.OrdinalIgnoreCase)) continue;
+            var label = items[i].Label;
+            items.RemoveAt(i);
+            if (tab is null) return;
+            var item = core.Environment.CreateContextMenuItem(label, null, CoreWebView2ContextMenuItemKind.Command);
+            item.CustomItemSelected += (_, _) => DispatcherQueue.TryEnqueue(() => _ = FloatVideoAsync(tab, "window.__driftPip && window.__driftPip.floatPressed()"));
+            items.Insert(i, item);
+            return;
+        }
     }
 
     /// <summary>
@@ -57,7 +109,13 @@ public sealed partial class MainWindow
     /// </summary>
     private static string PipScript() => """
           const played = new WeakMap(); let clock = 0;
-          document.addEventListener('play', (e) => { if (e.target instanceof HTMLVideoElement) played.set(e.target, ++clock); }, true);
+          // A video starting: Drift gets a floating player's window ready, so it opens at once (PlayerWindow.Prepare).
+          let saidPlaying = 0;
+          document.addEventListener('play', (e) => {
+            if (!(e.target instanceof HTMLVideoElement)) return;
+            played.set(e.target, ++clock);
+            if (Date.now() - saidPlaying > 10000) { saidPlaying = Date.now(); post(token + ':pip:playing'); }
+          }, true);
           let floatsItself = null;
           try {
             const session = navigator.mediaSession;
@@ -73,17 +131,60 @@ public sealed partial class MainWindow
             const video = e.target;
             setTimeout(() => post(token + ':pip:leave:' + (video.paused ? 0 : 1)), 150);
           }, true);
+          // Drift's own player opening (not the page's own window): its "enter" is the player's.
+          let opening = false;
+          let request = null;
           if (window.documentPictureInPicture) {
             // Drift's told first, so it hosts the window that's about to be asked for (IsPipWindow).
             try {
-              const request = documentPictureInPicture.requestWindow.bind(documentPictureInPicture);
+              request = documentPictureInPicture.requestWindow.bind(documentPictureInPicture);
               documentPictureInPicture.requestWindow = function (options) { post(token + ':pip:asking'); return request(options); };
             } catch { }
             documentPictureInPicture.addEventListener('enter', (e) => {
+              if (opening) return;
               post(token + ':pip:enter:page');
               e.window.addEventListener('pagehide', () => post(token + ':pip:leave:0'));
             });
           }
+          __PLAYER__
+          // Drift's player, always; Chromium's window only where the player can't be: a video it can't
+          // draw (DRM, as on Netflix), a page without Document Picture-in-Picture (http), or the player
+          // failing to open.
+          const canFloat = (v) => !!request && !v.mediaKeys;
+          const nativeRequest = HTMLVideoElement.prototype.requestPictureInPicture;
+          const chromiums = (v) => nativeRequest.call(v).then(() => 'ok', (e) => e.name);
+          const floatInPlayer = (v) => {
+            if (player && player.video === v) return 'player';
+            if (!canFloat(v)) return chromiums(v);
+            return openPlayer(v).then(() => 'player', () => chromiums(v));
+          };
+          // A site's own picture-in-picture button (YouTube's) opens Drift's player too.
+          const pipWindow = (v) => ({ width: v.videoWidth, height: v.videoHeight, onresize: null, addEventListener() { }, removeEventListener() { } });
+          try {
+            const proto = HTMLVideoElement.prototype;
+            proto.requestPictureInPicture = function () {
+              if (!canFloat(this)) return nativeRequest.call(this);
+              if (player && player.video === this) return Promise.resolve(pipWindow(this));
+              post(token + ':pip:asking:player');
+              return openPlayer(this).then(() => pipWindow(this), () => nativeRequest.call(this));
+            };
+            const nativeElement = Object.getOwnPropertyDescriptor(Document.prototype, 'pictureInPictureElement');
+            Object.defineProperty(Document.prototype, 'pictureInPictureElement', {
+              configurable: true,
+              get() { return this === document && player ? player.video : nativeElement ? nativeElement.get.call(this) : null; },
+            });
+            const nativeExit = Document.prototype.exitPictureInPicture;
+            Document.prototype.exitPictureInPicture = function () {
+              if (this === document && player) { player.end(); return Promise.resolve(); }
+              return nativeExit.call(this);
+            };
+          } catch { }
+          // The video last right-clicked, for the menu's Picture in picture.
+          let pressedVideo = null;
+          document.addEventListener('contextmenu', (e) => {
+            if (!e.isTrusted) return;
+            pressedVideo = e.composedPath().find((n) => n instanceof HTMLVideoElement) || null;
+          }, true);
           const videos = () => [...document.querySelectorAll('video')];
           Object.defineProperty(window, '__driftPip', { value: Object.freeze({
             state: () => JSON.stringify({
@@ -96,15 +197,224 @@ public sealed partial class MainWindow
             }),
             float: (i) => {
               const v = videos()[i];
-              if (!v) return 'gone';
-              return v.requestPictureInPicture().then(() => 'ok', (e) => e.name);
+              return v ? floatInPlayer(v) : 'gone';
             },
+            // The right-click menu's Picture in picture (MainWindow.PictureInPictureItem): the video right-clicked.
+            floatPressed: () => pressedVideo && pressedVideo.isConnected ? floatInPlayer(pressedVideo) : 'gone',
             floatPage: () => { try { floatsItself?.({ action: 'enterpictureinpicture' }); return 'ok'; } catch (e) { return e.name; } },
             end: () => {
-              if (document.pictureInPictureElement) document.exitPictureInPicture();
+              if (player) player.end();
+              else if (document.pictureInPictureElement) document.exitPictureInPicture();
               else if (window.documentPictureInPicture && documentPictureInPicture.window) documentPictureInPicture.window.close();
             },
           }) });
+        """.Replace("__PLAYER__", PlayerScript());
+
+    /// <summary>
+    /// Drift's floating player: a Document Picture-in-Picture window (hosted in PlayerWindow) that
+    /// draws the page's video, which stays where it is in the page, and has its own controls over it,
+    /// shown while the pointer's over it or the video's paused. The video's drawn into a canvas: the
+    /// engine stops drawing a video whose page is hidden, which it is once you've left its tab, or
+    /// Drift's minimized, but it keeps decoding it, and a canvas can draw that.
+    /// Close pauses the video, as Chromium's window's does; Back to tab leaves it playing ("leave:1").
+    /// Drift ending it (you're back on the tab, or another tab's video floats) leaves it playing too,
+    /// and says "leave:0", so nothing switches tabs.
+    /// </summary>
+    private static string PlayerScript() => """
+          let player = null;
+          const openPlayer = async (v) => {
+            // Shaped like the video (PlayerWindow sizes it to fit).
+            const vw = v.videoWidth || 16, vh = v.videoHeight || 9, fit = Math.min(400 / vw, 360 / vh);
+            opening = true;
+            let w;
+            try { w = await request({ width: Math.max(1, Math.round(vw * fit)), height: Math.max(1, Math.round(vh * fit)) }); }
+            finally { opening = false; }
+            // Building it fails: no empty window left behind.
+            try { build(v, w); }
+            catch (e) { player = null; try { w.close(); } catch { } throw e; }
+          };
+          const build = (v, w) => {
+            const d = w.document;
+            // A stylesheet made in the window, not a <style>: a page's rules for styles in the page don't apply to it.
+            const style = new w.CSSStyleSheet();
+            style.replaceSync(`
+              :root { color-scheme: dark; }
+              * { box-sizing: border-box; }
+              html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: #fff; cursor: default; user-select: none;
+                font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif; }
+              body.idle { cursor: none; }
+              canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+              .ui { position: fixed; inset: 0; pointer-events: none; }
+              /* Each piece fades on its own, never the layer they're in: a see-through ancestor cuts the buttons'
+                 blur off from the video, and the engine didn't bring it back till a hover redrew them. */
+              .shade, .site, .time, .bar, button { opacity: 0; transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+              body.shown :is(.shade, .site, .time, .bar, button) { opacity: 1; }
+              body.shown .bottom, body.shown .top .buttons { pointer-events: auto; }
+              .ui > div { position: absolute; left: 0; right: 0; }
+              .shade { pointer-events: none; }
+              .shade.top-shade { top: 0; height: 72px; background: linear-gradient(rgba(0, 0, 0, .55), rgba(0, 0, 0, 0)); }
+              .shade.bottom-shade { bottom: 0; height: 100px; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .65)); }
+              .top { top: 0; height: 72px; display: flex; align-items: flex-start; padding: 10px 10px 0 16px; pointer-events: none; }
+              .site { flex: 1; min-width: 0; line-height: 32px; font-size: 12px; color: rgba(255, 255, 255, .86);
+                white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+              .top .buttons { display: flex; gap: 4px; pointer-events: none; }
+              .bottom { bottom: 0; padding: 28px 10px 10px; pointer-events: none; }
+              .row { display: flex; align-items: center; height: 32px; }
+              .spacer { flex: 1; }
+              /* Windows' dark acrylic: the video blurred behind, a grey tint, faint grain and a hairline edge. */
+              /* Mostly see-through, so the icons stay white in both modes; the mode only tints it. */
+              button { width: 28px; height: 28px; margin: 2px; padding: 0; border: 1px solid rgba(255, 255, 255, .12); border-radius: 50%; color: #fff;
+                background-color: rgba(32, 32, 32, .2); text-shadow: 0 0 6px rgba(0, 0, 0, .35);
+                background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='64' height='64' filter='url(%23n)' opacity='.06'/></svg>");
+                backdrop-filter: blur(24px) saturate(140%);
+                display: grid; place-items: center; font: 14px 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; outline: none;
+                transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 120ms ease; }
+              button:hover { background-color: rgba(32, 32, 32, .34); }
+              button:active { background-color: rgba(32, 32, 32, .26); color: rgba(255, 255, 255, .78); }
+              /* A light tint in Windows' light mode, as Drift's own surfaces are. */
+              @media (prefers-color-scheme: light) {
+                button { background-color: rgba(255, 255, 255, .16); border-color: rgba(255, 255, 255, .2); }
+                button:hover { background-color: rgba(255, 255, 255, .28); }
+                button:active { background-color: rgba(255, 255, 255, .2); }
+              }
+              button:focus-visible { box-shadow: 0 0 0 2px #fff; }
+              /* Fluent's × fills more of its box than the other icons: smaller, it matches them. */
+              button.close { font-size: 10px; }
+              .time { margin-left: 4px; font-size: 12px; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .86); white-space: nowrap; }
+              .bar { position: relative; height: 16px; margin: 0 2px 2px; cursor: pointer; touch-action: none; }
+              .bar.live { visibility: hidden; }
+              .track { position: absolute; left: 0; right: 0; top: 6px; height: 4px; border-radius: 2px; overflow: hidden; background: rgba(255, 255, 255, .24); }
+              .track > div { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
+              .buffered { background: rgba(255, 255, 255, .36); }
+              .played { background: #fff; }
+              .thumb { position: absolute; top: 2px; left: 0; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #fff;
+                box-shadow: 0 1px 3px rgba(0, 0, 0, .4); opacity: 0; transform: scale(.5);
+                transition: opacity 120ms cubic-bezier(0.23, 1, 0.32, 1), transform 120ms cubic-bezier(0.23, 1, 0.32, 1); }
+              .bar:hover .thumb, .bar.dragging .thumb { opacity: 1; transform: none; }
+              @media (prefers-reduced-motion: reduce) { .thumb { transform: none; } }
+            `);
+            d.adoptedStyleSheets = [style];
+            // Built node by node: the window inherits the page's rules, and a page with Trusted Types
+            // (YouTube) refuses HTML put in as text.
+            const el = (tag, cls, ...kids) => { const e = d.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
+            const button = (cls, label, glyph) => { const b = el('button', cls, glyph); b.title = label; b.setAttribute('aria-label', label); return b; };
+            d.body.append(
+              el('canvas'),
+              el('div', 'ui', el('div', 'shade top-shade'), el('div', 'shade bottom-shade'),
+                el('div', 'top', el('div', 'site'), el('div', 'buttons', button('back', 'Back to tab', '\uE8A7'), button('close', 'Close', '\uE8BB'))),
+                el('div', 'bottom',
+                  el('div', 'bar', el('div', 'track', el('div', 'buffered'), el('div', 'played')), el('div', 'thumb')),
+                  el('div', 'row', el('button', 'play'), el('div', 'time'), el('div', 'spacer'), el('button', 'mute')))));
+            const $ = (s) => d.querySelector(s);
+            const canvas = $('canvas'), g = canvas.getContext('2d');
+            const bar = $('.bar'), played = $('.played'), buffered = $('.buffered'), thumb = $('.thumb');
+            const play = $('.play'), mute = $('.mute'), time = $('.time');
+            $('.site').textContent = location.hostname.replace(/^www\./, '');
+            const off = new AbortController(), on = { signal: off.signal };
+
+            let ended = false;
+            const end = (how) => {
+              if (ended) return;
+              ended = true;
+              off.abort();
+              player = null;
+              if (how === 'close') v.pause();
+              post(token + ':pip:leave:' + (how === 'back' ? 1 : 0));
+              try { w.close(); } catch { }
+            };
+            player = { video: v, end: () => end('drift') };
+            // Closed some other way (Alt+F4): as Close.
+            w.addEventListener('pagehide', () => end('close'));
+
+            // The controls: shown while the pointer moves over the window (or its top strip, which
+            // Drift says: PlayerWindow), and while paused; hidden 2 seconds after it stops.
+            let hideAt = 0, overStrip = false, dragging = false;
+            const show = (ms = 2000) => { d.body.classList.add('shown'); d.body.classList.remove('idle'); hideAt = performance.now() + ms; };
+            w.__driftHover = (over) => { overStrip = over; if (over) show(); };
+            d.addEventListener('pointermove', () => show(), on);
+            d.addEventListener('pointerleave', () => { hideAt = Math.min(hideAt, performance.now() + 300); }, on);
+            const keepShowing = () => v.paused || overStrip || dragging || !!d.querySelector('button:focus-visible');
+
+            const clock = (s) => {
+              s = Math.max(0, Math.floor(s || 0));
+              const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = String(s % 60).padStart(2, '0');
+              return h ? h + ':' + String(m).padStart(2, '0') + ':' + sec : m + ':' + sec;
+            };
+            const live = () => !Number.isFinite(v.duration);
+            const state = () => {
+              play.textContent = v.paused ? '\uE768' : '\uE769';
+              play.title = v.paused ? 'Play' : 'Pause';
+              const silent = v.muted || v.volume === 0;
+              mute.textContent = silent ? '\uE74F' : '\uE767';
+              mute.title = silent ? 'Unmute' : 'Mute';
+              bar.classList.toggle('live', live());
+            };
+            for (const e of ['play', 'pause', 'volumechange', 'durationchange', 'emptied', 'loadedmetadata']) v.addEventListener(e, state, on);
+            state();
+
+            const toggle = () => { if (v.paused) v.play().catch(() => { }); else v.pause(); show(); };
+            play.addEventListener('click', toggle, on);
+            canvas.addEventListener('click', toggle, on);
+            mute.addEventListener('click', () => { if (v.muted || v.volume === 0) { v.muted = false; if (v.volume === 0) v.volume = 0.5; } else v.muted = true; show(); }, on);
+            $('.close').addEventListener('click', () => end('close'), on);
+            $('.back').addEventListener('click', () => end('back'), on);
+
+            // Seeking: press or drag on the bar.
+            const at = (e) => { const r = bar.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * v.duration; };
+            let seekedAt = 0, wanted = null;
+            const seek = (t, now) => { wanted = t; if (now || performance.now() - seekedAt > 120) { v.currentTime = t; seekedAt = performance.now(); } };
+            bar.addEventListener('pointerdown', (e) => {
+              if (e.button !== 0 || live()) return;
+              dragging = true; bar.classList.add('dragging'); bar.setPointerCapture(e.pointerId); seek(at(e), true);
+            }, on);
+            bar.addEventListener('pointermove', (e) => { if (dragging) seek(at(e)); }, on);
+            const stop = (e) => { if (!dragging) return; dragging = false; bar.classList.remove('dragging'); seek(at(e), true); wanted = null; };
+            bar.addEventListener('pointerup', stop, on);
+            bar.addEventListener('pointercancel', stop, on);
+
+            d.addEventListener('keydown', (e) => {
+              if (e.ctrlKey || e.altKey || e.metaKey) return;
+              if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
+              if (e.key === ' ' || e.key === 'k') toggle();
+              else if (e.key === 'ArrowLeft' && !live()) { v.currentTime = Math.max(0, v.currentTime - 5); show(); }
+              else if (e.key === 'ArrowRight' && !live()) { v.currentTime = Math.min(v.duration, v.currentTime + 5); show(); }
+              else if (e.key === 'm') mute.click();
+              else return;
+              e.preventDefault();
+            }, on);
+
+            // Each frame: the video (when there's a new picture or the window changed size), the bar and the clock.
+            let drawnAt = -1, drawnW = 0, drawnH = 0, shownTime = '', announced = false, waited = 0;
+            const frame = () => {
+              if (ended) return;
+              // The page took its video away (it moved on to something else).
+              if (!v.isConnected) { end('gone'); return; }
+              const W = Math.max(1, Math.round(w.innerWidth * w.devicePixelRatio)), H = Math.max(1, Math.round(w.innerHeight * w.devicePixelRatio));
+              if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+              if (v.videoWidth && v.readyState >= 2 && (v.currentTime !== drawnAt || W !== drawnW || H !== drawnH)) {
+                const s = Math.min(W / v.videoWidth, H / v.videoHeight), dw = v.videoWidth * s, dh = v.videoHeight * s;
+                g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+                g.drawImage(v, (W - dw) / 2, (H - dh) / 2, dw, dh);
+                drawnAt = v.currentTime; drawnW = W; drawnH = H;
+              }
+              if (!live() && v.duration > 0) {
+                const t = wanted ?? v.currentTime, part = Math.min(1, t / v.duration);
+                played.style.width = thumb.style.left = (part * 100) + '%';
+                let ahead = 0;
+                for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 1) ahead = Math.max(ahead, v.buffered.end(i));
+                buffered.style.width = (Math.min(1, ahead / v.duration) * 100) + '%';
+              }
+              const text = live() ? 'Live' : clock(wanted ?? v.currentTime) + ' / ' + clock(v.duration);
+              if (text !== shownTime) { time.textContent = text; shownTime = text; }
+              // This page's clock, as hideAt is: the window's (the frame's time) started later.
+              if (performance.now() > hideAt && !keepShowing() && d.body.classList.contains('shown')) { d.body.classList.remove('shown'); d.body.classList.add('idle'); }
+              // Its first picture's drawn (or the video has none yet): Drift shows its window (PlayerWindow.RevealDrawn).
+              if (!announced && (drawnAt >= 0 || ++waited > 20)) { announced = true; post(token + ':pip:enter:player'); }
+              w.requestAnimationFrame(frame);
+            };
+            show(2500);
+            w.requestAnimationFrame(frame);
+          };
         """;
 
     /// <summary>You've left a tab: if it's playing a video, the video floats (AutoPip decides).</summary>
@@ -124,8 +434,11 @@ public sealed partial class MainWindow
             if (action.Kind == PipKind.None || tab == _active || tab.View.Visibility == Visibility.Visible
                 || tab.IsUnloaded || !AllTabs.Contains(tab)) return;
             _pipOpening = tab;
+            _pipOpeningVideo = action.Kind == PipKind.Video;
             try
             {
+                // One floating window at a time: Drift's player doesn't push another out, as Chromium's does.
+                if (_pipTab is { } other && other != tab && AllTabs.Contains(other)) await EndPipAsync(other);
                 await EvaluateAsync(core, action.Kind == PipKind.Video
                     ? $"window.__driftPip.float({action.Video})"
                     : "window.__driftPip.floatPage()", gesture: true);
@@ -133,6 +446,7 @@ public sealed partial class MainWindow
             finally
             {
                 _pipOpening = null;
+                _pipOpeningVideo = false;
             }
         }
         catch
@@ -152,15 +466,27 @@ public sealed partial class MainWindow
     /// <summary>A page went into picture-in-picture, or came out ("leave:1" still playing).</summary>
     private void OnPipMessage(BrowserTab tab, string message)
     {
-        if (message == "asking")
+        if (message == "playing")
         {
-            _pipAsked = (tab, DateTime.UtcNow);
+            if (Settings.Current.AutoPictureInPicture) PlayerWindow.Prepare(_private, EngineOf(tab).Id);
+            return;
+        }
+        if (message is "asking" or "asking:player")
+        {
+            _pipAsked = (tab, DateTime.UtcNow, message == "asking:player");
             return;
         }
         if (message.StartsWith("enter", StringComparison.Ordinal))
         {
             _pipTab = tab;
             // Chromium's own window shows a hidden tab's video; a page's own window needs the tab drawn.
+            // Drift's player draws the video itself (PlayerScript).
+            if (message == "enter:player")
+            {
+                // It's drawn: its window, kept hidden till now, comes on screen (PlayerWindow).
+                PlayerWindow.RevealDrawn();
+                return;
+            }
             if (message == "enter:page") KeepDrawing(tab, true);
             else if (tab.View.CoreWebView2 is { } core) Taskbar.HideBrowserPlayer(core.BrowserProcessId);
             return;

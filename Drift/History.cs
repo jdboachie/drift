@@ -11,33 +11,24 @@ using Windows.Storage.Streams;
 
 namespace Drift;
 
-internal sealed class HistoryEntry
-{
-    public string Url { get; set; } = "";
-    public string Title { get; set; } = "";
-    public int Visits { get; set; }
-    public DateTime LastVisit { get; set; }
-}
-
 /// <summary>
-/// The pages you've visited and their sites' icons, for the command bar's suggestions. Kept on this
-/// machine only, in %LOCALAPPDATA%\Drift: history.json and a Favicons folder (one PNG per site,
-/// saved from what the page itself showed, so no favicon service is ever asked).
+/// The pages you've visited, each Profile's apart (Core/HistoryBook.cs), and their sites' icons, for the command bar's
+/// suggestions and the Library. Kept on this machine only, in %LOCALAPPDATA%\Drift: history.json and a Favicons folder
+/// (one PNG per site, saved from what the page itself showed, so no favicon service is ever asked).
 /// </summary>
 internal static class History
 {
-    private const int MaxEntries = 5000;
-
     private static readonly string Folder =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Drift");
     private static readonly string FilePath = Path.Combine(Folder, "history.json");
     private static readonly string IconFolder = Path.Combine(Folder, "Favicons");
 
-    private static readonly Dictionary<string, HistoryEntry> Entries = new(StringComparer.Ordinal);
+    private static readonly HistoryBook Book = new();
     private static readonly Dictionary<string, BitmapImage?> Icons = new(StringComparer.OrdinalIgnoreCase);
     private static DispatcherQueueTimer? _saveTimer;
 
-    public static IEnumerable<HistoryEntry> All => Entries.Values;
+    /// <summary>A Profile's pages (its engine profile's id, ProfileIds).</summary>
+    public static IEnumerable<HistoryEntry> In(string profile) => Book.In(profile);
 
     private static bool _loaded;
 
@@ -54,7 +45,7 @@ internal static class History
         var list = _reading is { } reading ? reading.Result : Read();
         _reading = null;
         if (list is null) return;
-        foreach (var entry in list.Where(e => !string.IsNullOrEmpty(e.Url))) Entries[entry.Url] = entry;
+        Book.Load(list);
     }
 
     private static List<HistoryEntry>? Read()
@@ -70,55 +61,41 @@ internal static class History
         }
     }
 
-    /// <summary>A page was shown. Reloads and the same page reported twice in a row count once.</summary>
-    public static void Record(string? url, string? title)
+    /// <summary>A page was shown in a Profile. Reloads and the same page reported twice in a row count once.</summary>
+    public static void Record(string profile, string? url, string? title)
     {
         if (!Worth(url)) return;
-        var now = DateTime.UtcNow;
-        if (Entries.TryGetValue(url!, out var entry))
-        {
-            if ((now - entry.LastVisit).TotalSeconds > 2) entry.Visits++;
-            entry.LastVisit = now;
-            if (!string.IsNullOrWhiteSpace(title)) entry.Title = title!;
-        }
-        else
-        {
-            Entries[url!] = new HistoryEntry { Url = url!, Title = title?.Trim() ?? "", Visits = 1, LastVisit = now };
-            if (Entries.Count > MaxEntries) Trim();
-        }
+        Book.Record(profile, url!, title, DateTime.UtcNow);
         SaveSoon();
     }
 
-    public static void Remove(string url)
+    public static void Remove(string profile, string url)
     {
-        if (Entries.Remove(url)) SaveSoon();
+        if (Book.Remove(profile, url)) SaveSoon();
     }
 
-    /// <summary>Forgets pages last visited since then (UTC), or every page.</summary>
-    public static void Clear(DateTime? since)
+    /// <summary>Forgets a Profile's pages last visited since then (UTC), or all of them.</summary>
+    public static void Clear(string profile, DateTime? since)
     {
-        foreach (var entry in Entries.Values.Where(e => since is null || e.LastVisit >= since).ToList()) Entries.Remove(entry.Url);
+        Book.Clear(profile, since);
         SaveSoon();
     }
 
-    public static void SetTitle(string? url, string? title)
+    /// <summary>A Profile deleted: its history goes too.</summary>
+    public static void Forget(string profile)
     {
-        if (url is null || string.IsNullOrWhiteSpace(title) || !Entries.TryGetValue(url, out var entry)) return;
-        if (entry.Title == title) return;
-        entry.Title = title!.Trim();
+        Book.Forget(profile);
         SaveSoon();
     }
 
-    /// <summary>
-    /// How much a page is worth suggesting: visits, weighted down as they age (Firefox's "frecency",
-    /// simplified to its recency buckets).
-    /// </summary>
-    public static double Frecency(HistoryEntry entry)
+    public static void SetTitle(string profile, string? url, string? title)
     {
-        var days = (DateTime.UtcNow - entry.LastVisit).TotalDays;
-        var weight = days < 4 ? 1.0 : days < 14 ? 0.7 : days < 31 ? 0.5 : days < 90 ? 0.3 : 0.1;
-        return entry.Visits * weight;
+        if (url is null || string.IsNullOrWhiteSpace(title)) return;
+        if (Book.SetTitle(profile, url, title!)) SaveSoon();
     }
+
+    /// <summary>How much a page is worth suggesting (HistoryBook.Frecency).</summary>
+    public static double Frecency(HistoryEntry entry) => HistoryBook.Frecency(entry, DateTime.UtcNow);
 
     /// <summary>The site's icon as last seen, if any: from memory, else from the Favicons folder.</summary>
     public static async Task<BitmapImage?> IconAsync(string? host)
@@ -175,16 +152,10 @@ internal static class History
     // Host names are safe file names, apart from the port's colon.
     private static string IconPath(string host) => Path.Combine(IconFolder, host.ToLowerInvariant().Replace(':', '_') + ".png");
 
-    private static void Trim()
-    {
-        foreach (var old in Entries.Values.OrderBy(Frecency).ThenBy(e => e.LastVisit).Take(Entries.Count - MaxEntries).ToList())
-            Entries.Remove(old.Url);
-    }
-
-    /// <summary>Writes the file a couple of seconds after the last change, off the UI thread.</summary>
     /// <summary>Goes up with every change, so a list built from history knows it's out of date.</summary>
     public static int Version { get; private set; }
 
+    /// <summary>Writes the file a couple of seconds after the last change, off the UI thread.</summary>
     private static void SaveSoon()
     {
         Version++;
@@ -206,7 +177,7 @@ internal static class History
     {
         _saveTimer?.Stop();
         string json;
-        try { json = JsonSerializer.Serialize(Entries.Values.ToList()); }
+        try { json = JsonSerializer.Serialize(Book.Everything.ToList()); }
         catch { return; }
         void Write()
         {

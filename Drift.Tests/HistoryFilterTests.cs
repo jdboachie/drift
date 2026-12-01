@@ -122,4 +122,11 @@ public class HistoryFilterTests
         var shown = new HistoryListState(1, "", 150, Today, false);
         Assert.True(shown.NeedsRebuild(shown with { Filter = new HistoryFilter(Range: HistoryRange.Today) }));
     }
+
+    [Fact]
+    public void Another_Profiles_history_rebuilds_the_list()
+    {
+        var shown = new HistoryListState(1, "", 150, Today, false, Profile: "Default");
+        Assert.True(shown.NeedsRebuild(shown with { Profile = "Profile 2" }));
+    }
 }

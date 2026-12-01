@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using Microsoft.UI;
 using Microsoft.UI.Input;
@@ -19,7 +21,8 @@ namespace Drift;
 /// instead: small, always on top, out of Alt+Tab, in the bottom-right corner the first time and
 /// wherever it was left after that (PlayerPlacement). It opens without taking focus from Drift.
 /// It's dragged by its top strip and resized from its edges; the page draws everything inside.
-/// Videos float in Chromium's own picture-in-picture window, not this.
+/// A video Drift floats lives here too, in Drift's own player (Pip.cs, PlayerScript); only one it
+/// can't draw (DRM, or a page without Document Picture-in-Picture) floats in Chromium's window.
 /// </summary>
 internal sealed class PlayerWindow : Window
 {
@@ -27,7 +30,7 @@ internal sealed class PlayerWindow : Window
     private static Box? _lastPlace;
 
     private const int DragStripHeight = 40;   // the top strip, where the site's name is
-    private const int ButtonsWidth = 72;      // Back to tab and Close, at its right end
+    private const int ButtonsWidth = 80;      // Back to tab and Close, at its right end (Drift's player's, 10px in)
 
     private readonly WebView2 _view = new() { DefaultBackgroundColor = Colors.Black };
 
@@ -49,26 +52,64 @@ internal sealed class PlayerWindow : Window
             if (change.DidSizeChange) SetDragStrip();
         };
         RoundCorners();
+        // The top strip drags the window, so the page never sees the pointer over it: Drift's player
+        // (Pip.cs) is told, to keep its controls showing there. A page's own window just ignores it.
+        try
+        {
+            var strip = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
+            strip.PointerEntered += (_, _) => TellHover(true);
+            strip.PointerExited += (_, _) => TellHover(false);
+        }
+        catch
+        {
+            // Its controls just hide over the strip, then.
+        }
         Closed += (_, _) =>
         {
-            _lastPlace = new Box(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
+            if (_revealed) _lastPlace = new Box(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
             Open.Remove(this);
+            foreach (var (key, spare) in Spares.ToArray())
+                if (spare.IsCompletedSuccessfully && spare.Result == this) Spares.Remove(key);
             _view.Close();
         };
     }
 
-    /// <param name="videoWidth">The video's shown size on the page, in CSS pixels, for the window's shape.</param>
-    /// <param name="profile">The tab's profile (ProfileData.cs), which the handover needs.</param>
-    public static async void Show(CoreWebView2NewWindowRequestedEventArgs e, Window owner, double videoWidth, double videoHeight, bool isPrivate, string profile)
+    /// <summary>
+    /// A window made ready ahead, per Profile: making one (its own web view) takes most of half a
+    /// second, which the page's window used to spend on screen, empty and black. Ready from when a
+    /// tab of that Profile starts playing sound, and again after each one's used.
+    /// </summary>
+    private static readonly Dictionary<(string Profile, bool Private), Task<PlayerWindow>> Spares = new();
+
+    /// <summary>On screen: kept hidden (cloaked) till the page in it has drawn, so it never shows empty.</summary>
+    private bool _revealed;
+
+    /// <summary>Gets a window ready for this Profile's next floating video, if there isn't one.</summary>
+    public static void Prepare(bool isPrivate, string profile)
     {
-        // The page waits for its window until the deferral completes.
-        var deferral = e.GetDeferral();
+        var key = (profile, isPrivate);
+        if (Spares.ContainsKey(key)) return;
+        var making = MakeAsync(isPrivate, profile);
+        Spares[key] = making;
+        _ = ForgetIfFailedAsync(key, making);
+    }
+
+    /// <summary>One that failed isn't kept: the next try makes another.</summary>
+    private static async Task ForgetIfFailedAsync((string, bool) key, Task<PlayerWindow> making)
+    {
+        try { await making; }
+        catch { if (Spares.TryGetValue(key, out var kept) && kept == making) Spares.Remove(key); }
+    }
+
+    /// <summary>A hidden window with its web view started, not yet navigated, as a new-window request needs.</summary>
+    private static async Task<PlayerWindow> MakeAsync(bool isPrivate, string profile)
+    {
         var player = new PlayerWindow();
-        Open.Add(player);
-        player.Place(owner, videoWidth, videoHeight);
+        player.Cloak(true);
+        // A player's size while it waits, not a full window's (Place sizes it when it's used).
+        player.AppWindow.Resize(new SizeInt32(400, 225));
         player.AppWindow.Show(activateWindow: false);
         Taskbar.Hide(Win32Interop.GetWindowFromWindowId(player.AppWindow.Id));
-
         try
         {
             var environment = await MainWindow.EnvironmentAsync();
@@ -77,22 +118,109 @@ internal sealed class PlayerWindow : Window
             // The player's Back to tab and Close, Drift coming back to the tab, or the page going.
             core.WindowCloseRequested += (_, _) => player.Close();
             core.ProcessFailed += (_, _) => player.Close();
-            e.NewWindow = core;
-            e.Handled = true;
+            return player;
         }
         catch
         {
             player.Close();
+            throw;
+        }
+    }
+
+    /// <param name="videoWidth">The video's shown size on the page, in CSS pixels, for the window's shape.</param>
+    /// <param name="profile">The tab's profile (ProfileData.cs), which the handover needs.</param>
+    /// <param name="revealWhenDrawn">
+    /// Drift's player, which says when it's drawn (RevealDrawn); a page's own window shows straight away.
+    /// </param>
+    public static async void Show(CoreWebView2NewWindowRequestedEventArgs e, Window owner, double videoWidth, double videoHeight,
+        bool isPrivate, string profile, bool revealWhenDrawn)
+    {
+        // The page waits for its window until the deferral completes.
+        var deferral = e.GetDeferral();
+        var key = (profile, isPrivate);
+        PlayerWindow? player = null;
+        try
+        {
+            var making = Spares.Remove(key, out var spare) ? spare : MakeAsync(isPrivate, profile);
+            player = await making;
+            Open.Add(player);
+            player.Place(owner, videoWidth, videoHeight);
+            e.NewWindow = player._view.CoreWebView2;
+            e.Handled = true;
+            if (revealWhenDrawn) player.RevealLater(TimeSpan.FromSeconds(1.5));
+            else player.Reveal();
+        }
+        catch
+        {
+            player?.Close();
         }
         finally
         {
             deferral.Complete();
         }
+        // The next one, made once this one's open, so it doesn't slow this one down.
+        _next ??= owner.DispatcherQueue.CreateTimer();
+        _next.Stop();
+        _next.Interval = TimeSpan.FromSeconds(3);
+        _next.IsRepeating = false;
+        _nextFor = (isPrivate, profile);
+        if (!_nextWired)
+        {
+            _nextWired = true;
+            _next.Tick += (_, _) => Prepare(_nextFor.Private, _nextFor.Profile);
+        }
+        _next.Start();
+    }
+
+    // Kept here: a timer nothing holds can be collected before it fires.
+    private static Microsoft.UI.Dispatching.DispatcherQueueTimer? _next;
+    private static (bool Private, string Profile) _nextFor;
+    private static bool _nextWired;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _revealTimer;
+
+    /// <summary>Drift's player has drawn its first picture: its window comes on screen.</summary>
+    public static void RevealDrawn()
+    {
+        foreach (var player in Open.ToArray()) player.Reveal();
+    }
+
+    private void Reveal()
+    {
+        if (_revealed) return;
+        _revealed = true;
+        Cloak(false);
+    }
+
+    /// <summary>Shown anyway after a while, should the player never say it's drawn.</summary>
+    private void RevealLater(TimeSpan after)
+    {
+        _revealTimer = DispatcherQueue.CreateTimer();
+        _revealTimer.Interval = after;
+        _revealTimer.IsRepeating = false;
+        _revealTimer.Tick += (_, _) => Reveal();
+        _revealTimer.Start();
+    }
+
+    /// <summary>Hidden from view (cloaked), but still drawn, so it shows ready.</summary>
+    private void Cloak(bool hidden)
+    {
+        const int DWMWA_CLOAK = 13;
+        var value = hidden ? 1 : 0;
+        _ = DwmSetWindowAttribute(Win32Interop.GetWindowFromWindowId(AppWindow.Id), DWMWA_CLOAK, ref value, sizeof(int));
+    }
+
+    private void TellHover(bool over)
+    {
+        try { _ = _view.CoreWebView2?.ExecuteScriptAsync($"window.__driftHover && window.__driftHover({(over ? "true" : "false")})"); }
+        catch { }
     }
 
     public static void CloseAll()
     {
         foreach (var player in Open.ToArray()) player.Close();
+        foreach (var spare in Spares.Values.ToArray())
+            if (spare.IsCompletedSuccessfully) spare.Result.Close();
+        Spares.Clear();
     }
 
     private void Place(Window owner, double videoWidth, double videoHeight)

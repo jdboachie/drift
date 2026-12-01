@@ -160,7 +160,11 @@ public sealed partial class SettingsWindow : Window
         ExtensionsPage.Visibility = page == "extensions" ? Visibility.Visible : Visibility.Collapsed;
         PrivacyPage.Visibility = page == "privacy" ? Visibility.Visible : Visibility.Collapsed;
         if (page == "extensions") _ = ShowExtensionsAsync();
-        if (page == "privacy") _ = ShowPermissionsAsync();
+        if (page == "privacy")
+        {
+            ShowPrivacyProfiles();
+            _ = ShowPermissionsAsync();
+        }
         if (page == "ai") _ = ShowAiAsync();
     }
 
@@ -622,6 +626,7 @@ public sealed partial class SettingsWindow : Window
     /// </summary>
     private async void ClearData_Click(object sender, RoutedEventArgs e)
     {
+        if (App.Main is not { } main || _privacyProfile is not { } profile) return;
         var now = DateTime.Now;
         DateTime? since = ClearRangeCombo.SelectedIndex switch
         {
@@ -646,24 +651,24 @@ public sealed partial class SettingsWindow : Window
             .Where(c => c.IsChecked == true)
             .Select(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName)
             .ToList();
-        var range = (ClearRangeCombo.SelectedItem as ComboBoxItem)?.Content as string ?? "All time";
-        if (Warnings.ClearData(ticked, range) is { } warning && !await ConfirmDialog.AskAsync(Content.XamlRoot, warning)) return;
+        var range = (ClearRangeCombo.SelectedItem as ComboBoxItem)?.Content as string ?? "Everything";
+        var named = main.Profiles.Count > 1 ? profile.Name : null;
+        if (Warnings.ClearData(ticked, range, named) is { } warning && !await ConfirmDialog.AskAsync(Content.XamlRoot, warning)) return;
 
         ClearDataButton.IsEnabled = false;
         ClearDataText.Text = "Clearing…";
         try
         {
-            if (ClearHistoryCheck.IsChecked == true) History.Clear(since?.ToUniversalTime());
+            if (ClearHistoryCheck.IsChecked == true) History.Clear(profile.Engine.Id, since?.ToUniversalTime());
             if (ClearDownloadsCheck.IsChecked == true) Downloads.ClearFinished(since);
-            // The profile's own data needs a page to have started the engine.
-            var profileKinds = kinds & ~(CoreWebView2BrowsingDataKinds.BrowsingHistory | CoreWebView2BrowsingDataKinds.DownloadHistory);
-            if (Extensions.Profile is { } profile)
+            // The Profile's own engine: its cookies, cache and saved passwords, whether or not a page of it is open.
+            await main.WithEngineAsync(profile.Engine, async engine =>
             {
-                if (since is { } start) await profile.ClearBrowsingDataAsync(kinds, start, now);
-                else await profile.ClearBrowsingDataAsync(kinds);
-                ClearDataText.Text = "Cleared";
-            }
-            else ClearDataText.Text = profileKinds == 0 ? "Cleared" : "History cleared. Open a page, then clear again for the rest.";
+                if (since is { } start) await engine.ClearBrowsingDataAsync(kinds, start, now);
+                else await engine.ClearBrowsingDataAsync(kinds);
+                return true;
+            });
+            ClearDataText.Text = "Cleared";
             // The library's history list, if it's showing.
             App.Main?.HistoryChanged();
             if (_owner is { } owner && owner != App.Main) owner.HistoryChanged();
@@ -696,24 +701,58 @@ public sealed partial class SettingsWindow : Window
         Extensions.ApplyPreferences();
     }
 
-    /// <summary>Every site with a permission allowed or blocked, and a button to put it back to asking.</summary>
+    // ───────────────────────── Which Profile Privacy is for ─────────────────────────
+
+    private Drift.Models.Profile? _privacyProfile;
+    private bool _fillingPrivacyProfiles;
+    private int _permissionsAsked;
+
+    /// <summary>
+    /// The Profiles to clear data and see site permissions for, with more than one (each keeps its own). It starts on
+    /// the one on screen; once chosen, it stays while Settings is open.
+    /// </summary>
+    private void ShowPrivacyProfiles()
+    {
+        if (App.Main is not { } main) return;
+        var profiles = main.Profiles.ToList();
+        if (_privacyProfile is null || !profiles.Contains(_privacyProfile)) _privacyProfile = main.ShownProfile;
+        PrivacyProfileGroup.Visibility = Ui.Shown(profiles.Count > 1);
+        _fillingPrivacyProfiles = true;
+        PrivacyProfileCombo.Items.Clear();
+        foreach (var profile in profiles) PrivacyProfileCombo.Items.Add(new ComboBoxItem { Content = profile.Name, Tag = profile });
+        PrivacyProfileCombo.SelectedIndex = profiles.IndexOf(_privacyProfile);
+        _fillingPrivacyProfiles = false;
+    }
+
+    private void PrivacyProfileCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_fillingPrivacyProfiles || (PrivacyProfileCombo.SelectedItem as ComboBoxItem)?.Tag is not Drift.Models.Profile profile) return;
+        if (profile == _privacyProfile) return;
+        _privacyProfile = profile;
+        ClearDataText.Text = "";
+        _ = ShowPermissionsAsync();
+    }
+
+    /// <summary>
+    /// Every site with a permission allowed or blocked in the chosen Profile, and a button to put it back to asking.
+    /// </summary>
     private async System.Threading.Tasks.Task ShowPermissionsAsync()
     {
+        if (App.Main is not { } main || _privacyProfile is not { } profile) return;
+        var asked = ++_permissionsAsked;
         IReadOnlyList<CoreWebView2PermissionSetting> settings = [];
-        var profile = Extensions.Profile;
         try
         {
-            if (profile is not null) settings = await profile.GetNonDefaultPermissionSettingsAsync();
+            settings = await main.WithEngineAsync(profile.Engine, async engine => await engine.GetNonDefaultPermissionSettingsAsync());
         }
         catch { }
+        // Another Profile chosen meanwhile: its list is coming.
+        if (asked != _permissionsAsked) return;
 
         PermissionList.Children.Clear();
-        if (profile is null || settings.Count == 0)
+        if (settings.Count == 0)
         {
-            PermissionList.Children.Add(new SettingsRow
-            {
-                Description = profile is null ? "Open a page, and these show up here" : "You haven't allowed or blocked anything for a site yet",
-            });
+            PermissionList.Children.Add(new SettingsRow { Description = "You haven't allowed or blocked anything for a site yet" });
             return;
         }
 
@@ -740,8 +779,12 @@ public sealed partial class SettingsWindow : Window
             {
                 try
                 {
-                    foreach (var s in entries)
-                        await profile.SetPermissionStateAsync(s.PermissionKind, s.PermissionOrigin, CoreWebView2PermissionState.Default);
+                    await main.WithEngineAsync(profile.Engine, async engine =>
+                    {
+                        foreach (var s in entries)
+                            await engine.SetPermissionStateAsync(s.PermissionKind, s.PermissionOrigin, CoreWebView2PermissionState.Default);
+                        return true;
+                    });
                 }
                 catch { }
                 await ShowPermissionsAsync();

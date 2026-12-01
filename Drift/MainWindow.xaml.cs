@@ -1089,10 +1089,10 @@ public sealed partial class MainWindow : Window
         core.DocumentTitleChanged += (_, _) =>
         {
             tab.Title = string.IsNullOrWhiteSpace(core.DocumentTitle) ? DisplayUrl(core.Source) : LiveTitle(tab, core.DocumentTitle);
-            if (!_private) History.SetTitle(core.Source, core.DocumentTitle);
+            if (!_private) History.SetTitle(EngineOf(tab).Id, core.Source, core.DocumentTitle);
             if (tab == _active) UpdateChrome();
         };
-        if (!_private) RecordHistory(core);
+        if (!_private) RecordHistory(core, () => EngineOf(tab).Id);
         // Its back and forward list, kept up for when it's closed, saved or unloaded (TabHistory).
         core.HistoryChanged += (_, _) => _ = ReadTabHistoryAsync(tab, core);
         core.NavigationCompleted += (_, _) => _ = ReadTabHistoryAsync(tab, core);
@@ -1126,7 +1126,11 @@ public sealed partial class MainWindow : Window
         };
         core.HistoryChanged += (_, _) => { if (tab == _active) UpdateChrome(); };
         core.WebMessageReceived += (_, e) => OnWebMessage(e, tab);
-        core.ContextMenuRequested += (_, e) => OpenLinkInNewTabItem(core, e, tab);
+        core.ContextMenuRequested += (_, e) =>
+        {
+            PictureInPictureItem(core, e, tab);
+            OpenLinkInNewTabItem(core, e, tab);
+        };
         WireAudio(tab, core);
         WirePicture(tab, core);
         WireSplitFocus(tab, tab.View);
@@ -1137,9 +1141,12 @@ public sealed partial class MainWindow : Window
         core.NewWindowRequested += (_, e) =>
         {
             // A page floating itself (Pip.cs), opening its window: a small window of its own, not Peek or a tab.
-            if (e.Uri == "about:blank" && IsPipWindow(tab))
+            if (e.Uri == "about:blank" && IsPipWindow(tab, out var player))
             {
-                PlayerWindow.Show(e, this, 0, 0, _private, EngineOf(tab).Id);
+                // Drift's player asks for its video's shape; a page's own window gets the usual 16:9.
+                var shaped = player && e.WindowFeatures.HasSize;
+                PlayerWindow.Show(e, this, shaped ? e.WindowFeatures.Width : 0, shaped ? e.WindowFeatures.Height : 0, _private, EngineOf(tab).Id,
+                    revealWhenDrawn: player);
                 return;
             }
             if (PopupWindow.IsPopup(e))
@@ -1188,19 +1195,20 @@ public sealed partial class MainWindow : Window
     /// isn't known yet when its address changes, so it's filled in as it arrives, and once more
     /// when loading finishes in case it's the same title as the page before (no change event then).
     /// </summary>
+    /// <param name="profile">The Profile (engine profile id) its pages go in, as it is when each is shown.</param>
     /// <param name="stillPeek">For Peek's page: false once it has become a tab, which records its own.</param>
-    private static void RecordHistory(CoreWebView2 core, Func<bool>? stillPeek = null)
+    private static void RecordHistory(CoreWebView2 core, Func<string> profile, Func<bool>? stillPeek = null)
     {
         // A stand-in in a tab's rebuilt list (TabHistory) isn't a page you went to.
         core.SourceChanged += (_, e) =>
         {
             if (stillPeek?.Invoke() == false || TabHistory.StandsFor(core.Source) is not null) return;
-            History.Record(core.Source, e.IsNewDocument ? null : core.DocumentTitle);
+            History.Record(profile(), core.Source, e.IsNewDocument ? null : core.DocumentTitle);
         };
         core.NavigationCompleted += (_, e) =>
         {
             if (stillPeek?.Invoke() == false || TabHistory.StandsFor(core.Source) is not null) return;
-            History.SetTitle(core.Source, core.DocumentTitle);
+            History.SetTitle(profile(), core.Source, core.DocumentTitle);
             // A site that says how to search it, for the command bar (SiteSearchBar.cs).
             if (e.IsSuccess) SiteSearchStore.Notice(core);
         };
@@ -1375,7 +1383,7 @@ public sealed partial class MainWindow : Window
         UpdateMediaBar();
         if (home is not null)
         {
-            var saved = History.All.FirstOrDefault(h => string.Equals(h.Url.TrimEnd('/'), home.ToString().TrimEnd('/'), StringComparison.OrdinalIgnoreCase));
+            var saved = History.In(EngineOf(tab).Id).FirstOrDefault(h => string.Equals(h.Url.TrimEnd('/'), home.ToString().TrimEnd('/'), StringComparison.OrdinalIgnoreCase));
             tab.Title = string.IsNullOrWhiteSpace(saved?.Title) ? home.Host : LiveTitle(tab, saved!.Title);
             ShowSavedIcon(tab, home);
         }
@@ -1589,8 +1597,8 @@ public sealed partial class MainWindow : Window
         WireFullScreen(view, core);
         if (!_private)
         {
-            core.DocumentTitleChanged += (_, _) => { if (_peekView == view) History.SetTitle(core.Source, core.DocumentTitle); };
-            RecordHistory(core, stillPeek: () => _peekView == view);
+            core.DocumentTitleChanged += (_, _) => { if (_peekView == view) History.SetTitle(_peekProfile.Id, core.Source, core.DocumentTitle); };
+            RecordHistory(core, () => _peekProfile.Id, stillPeek: () => _peekView == view);
         }
         // A Peek whose page dies just closes; the link can be opened again.
         core.ProcessFailed += (_, e) =>
@@ -1602,7 +1610,9 @@ public sealed partial class MainWindow : Window
         };
         core.ContextMenuRequested += (_, e) =>
         {
-            if (_peekView == view) OpenLinkInNewTabItem(core, e);
+            if (_peekView != view) return;
+            PictureInPictureItem(core, e, null);
+            OpenLinkInNewTabItem(core, e);
         };
         // New-window links inside Peek stay inside Peek; popups stay popups. (Not the right-click
         // menu's "Open link in new tab", which opens one.)

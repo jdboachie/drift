@@ -101,10 +101,12 @@ public sealed partial class MainWindow
               if (m && isFinite(m.duration)) m.currentTime = Math.max(0, Math.min(m.duration, time));
               else press('seekto', { seekTime: time });
             },
+            // Drift's own player (Pip.cs), as when you leave the tab; Chromium's window only where it can't be.
             pip: () => {
+              if (player) { player.end(); return 'left'; }
               if (document.pictureInPictureElement) { document.exitPictureInPicture(); return 'left'; }
               const v = video();
-              return v ? v.requestPictureInPicture().then(() => 'ok', (e) => e.name) : 'none';
+              return v ? floatInPlayer(v) : 'none';
             },
             worth: () => {
               const m = media();
@@ -295,7 +297,15 @@ public sealed partial class MainWindow
 
     internal void MediaBack_Click(object sender, RoutedEventArgs e) => _ = RunMediaAsync("window.__driftMedia && window.__driftMedia.skip(-1)");
     internal void MediaForward_Click(object sender, RoutedEventArgs e) => _ = RunMediaAsync("window.__driftMedia && window.__driftMedia.skip(1)");
-    internal void MediaPip_Click(object sender, RoutedEventArgs e) => _ = RunMediaAsync("window.__driftMedia && window.__driftMedia.pip()");
+    internal void MediaPip_Click(object sender, RoutedEventArgs e) => _ = FloatFromMiniPlayerAsync();
+
+    /// <summary>The mini player's picture-in-picture: the window it may open is Drift's player (IsPipWindow).</summary>
+    private async Task FloatFromMiniPlayerAsync()
+    {
+        if (_mediaTab is not { } tab) return;
+        await FloatVideoAsync(tab, "window.__driftMedia && window.__driftMedia.pip()");
+        if (_mediaExpanded) await RefreshMediaStateAsync();
+    }
 
     /// <summary>×: it stops, and the controller goes until the tab plays again.</summary>
     internal async void MediaClose_Click(object sender, RoutedEventArgs e)

@@ -842,13 +842,13 @@ public sealed partial class MainWindow
         var closed = filter.Source == HistorySource.ClosedTabs;
         ShowHistoryFilter();
         var now = new HistoryListState(closed ? _closedTabsVersion : History.Version, query, _libraryHistoryShown, DateTime.Today,
-            Root.ActualTheme == ElementTheme.Dark, filter);
+            Root.ActualTheme == ElementTheme.Dark, filter, _profileShown.Engine.Id);
         if (!HistoryListState.Rebuild(_historyListShown, now)) return;
         _historyListShown = now;
         // The closed tabs newest first, those from before closing times were kept too.
         var items = closed
             ? Enumerable.Reverse(_closedTabs).Select(t => new HistoryLine(t.Url, t.Title, t.Closed?.ToLocalTime() ?? DateTime.MinValue, 1, null, t))
-            : History.All.Select(h => new HistoryLine(h.Url, h.Title ?? "", h.LastVisit.ToLocalTime(), h.Visits, h, null));
+            : ShownHistory.Select(h => new HistoryLine(h.Url, h.Title ?? "", h.LastVisit.ToLocalTime(), h.Visits, h, null));
         var since = HistoryFilter.Since(filter.Range, DateTime.Now, CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek);
         var found = HistoryView.Find(items, i => i.Title, i => i.Url, i => i.When, query, _libraryHistoryShown, DateTime.Today,
             filter.Sort, since, i => i.Visits);
@@ -1186,7 +1186,7 @@ public sealed partial class MainWindow
             ClosedTabsChanged();
             return;
         }
-        History.Remove(item.Url);
+        History.Remove(_profileShown.Engine.Id, item.Url);
         ShowLibraryHistory();
     }
 

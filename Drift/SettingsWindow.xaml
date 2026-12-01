@@ -359,15 +359,37 @@
 
                     <!-- Privacy: clearing what's kept, saving passwords, and what sites are allowed to do. -->
                     <StackPanel x:Name="PrivacyPage" Spacing="12" Visibility="Collapsed">
-                        <TextBlock Text="Clear browsing data" Style="{StaticResource SettingsCaptionStyle}" />
+                        <!-- Every Profile's: above the Profile choice, which is only for what's below it. -->
+                        <TextBlock Text="Passwords and forms" Style="{StaticResource SettingsCaptionStyle}" />
                         <local:SettingsGroup>
-                            <local:SettingsRow Header="Clear data from">
-                                <ComboBox x:Name="ClearRangeCombo" Width="200">
-                                    <ComboBoxItem Content="Last hour" />
-                                    <ComboBoxItem Content="Last 24 hours" />
-                                    <ComboBoxItem Content="Last 7 days" />
-                                    <ComboBoxItem Content="Last 4 weeks" />
-                                    <ComboBoxItem Content="All time" />
+                            <local:SettingsRow Header="Offer to save passwords"
+                                               Description="Your passwords stay on this PC">
+                                <ToggleSwitch x:Name="PasswordsToggle" Toggled="PasswordsToggle_Toggled" />
+                            </local:SettingsRow>
+                            <local:SettingsRow Header="Fill in forms"
+                                               Description="Names, addresses and other things you've typed before">
+                                <ToggleSwitch x:Name="AutofillToggle" Toggled="AutofillToggle_Toggled" />
+                            </local:SettingsRow>
+                        </local:SettingsGroup>
+
+                        <!-- Which Profile's data and site permissions, with more than one (each keeps its own, as Arc's
+                             and Safari's do). Starts on the Profile on screen. -->
+                        <local:SettingsGroup x:Name="PrivacyProfileGroup" Margin="0,12,0,0" Visibility="Collapsed">
+                            <local:SettingsRow Header="Profile">
+                                <ComboBox x:Name="PrivacyProfileCombo" Width="200" AutomationProperties.Name="Profile"
+                                          SelectionChanged="PrivacyProfileCombo_SelectionChanged" />
+                            </local:SettingsRow>
+                        </local:SettingsGroup>
+
+                        <TextBlock Text="Clear browsing data" Style="{StaticResource SettingsCaptionStyle}" Margin="4,8,0,-6" />
+                        <local:SettingsGroup>
+                            <local:SettingsRow Header="How far back to clear">
+                                <ComboBox x:Name="ClearRangeCombo" Width="200" AutomationProperties.Name="How far back to clear">
+                                    <ComboBoxItem Content="The last hour" />
+                                    <ComboBoxItem Content="The last 24 hours" />
+                                    <ComboBoxItem Content="The last 7 days" />
+                                    <ComboBoxItem Content="The last 4 weeks" />
+                                    <ComboBoxItem Content="Everything" />
                                 </ComboBox>
                             </local:SettingsRow>
                             <!-- Just the names: what clearing cookies costs is said when you click Clear (Warnings.ClearData). -->
@@ -394,21 +416,9 @@
                             </local:SettingsRow>
                         </local:SettingsGroup>
 
-                        <TextBlock Text="Passwords and forms" Style="{StaticResource SettingsCaptionStyle}" Margin="4,8,0,-6" />
-                        <local:SettingsGroup>
-                            <local:SettingsRow Header="Offer to save passwords"
-                                               Description="Your passwords stay on this PC">
-                                <ToggleSwitch x:Name="PasswordsToggle" Toggled="PasswordsToggle_Toggled" />
-                            </local:SettingsRow>
-                            <local:SettingsRow Header="Fill in forms"
-                                               Description="Names, addresses and other things you've typed before">
-                                <ToggleSwitch x:Name="AutofillToggle" Toggled="AutofillToggle_Toggled" />
-                            </local:SettingsRow>
-                        </local:SettingsGroup>
-
                         <TextBlock Text="Site permissions" Style="{StaticResource SettingsCaptionStyle}" Margin="4,8,0,-6" />
                         <TextBlock Style="{StaticResource SettingsIntroStyle}"
-                                   Text="What you've let sites do, like use your camera or send notifications, and what you've blocked. To change a site's, open it and click the padlock in the address bar." />
+                                   Text="To change what a site can do, open it and click the padlock in the address bar." />
                         <local:SettingsGroup x:Name="PermissionList" />
                     </StackPanel>
                 </Grid>

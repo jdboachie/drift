@@ -26,7 +26,7 @@ public sealed partial class MainWindow
     /// How much you visit a site (and its subdomains), from history: so that of several sites that
     /// fit what's typed, yours comes first. Worked out once per call, when first asked.
     /// </summary>
-    private static Func<string, double> SiteVisits()
+    private Func<string, double> SiteVisits()
     {
         Dictionary<string, double>? visits = null;
         return host =>
@@ -34,7 +34,7 @@ public sealed partial class MainWindow
             if (visits is null)
             {
                 visits = new();
-                foreach (var entry in History.All)
+                foreach (var entry in ShownHistory)
                     if (Uri.TryCreate(entry.Url, UriKind.Absolute, out var u))
                     {
                         var h = u.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? u.Host[4..] : u.Host;

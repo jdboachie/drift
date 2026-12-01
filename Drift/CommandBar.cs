@@ -362,7 +362,7 @@ public sealed partial class MainWindow
             .Select(TabItem)
             .ToList();
         var open = OpenUrls();
-        items.AddRange(History.All
+        items.AddRange(ShownHistory
             .Where(h => !open.Contains(Normalize(h.Url)))
             .OrderByDescending(History.Frecency)
             .Take(Math.Max(0, 6 - items.Count))
@@ -424,7 +424,7 @@ public sealed partial class MainWindow
             if (open.Contains(Normalize(bookmark.Url!))) continue;
             matches.Add((BookmarkItem(bookmark), score + 20));
         }
-        foreach (var entry in History.All)
+        foreach (var entry in ShownHistory)
         {
             if (open.Contains(Normalize(entry.Url)) || bookmarked.Contains(Normalize(entry.Url))) continue;
             var score = MatchScore(tokens, entry.Title, entry.Url);
@@ -519,7 +519,7 @@ public sealed partial class MainWindow
             var root = $"{uri.Scheme}://{uri.Authority}/";
             scores[site] = scores.TryGetValue(site, out var s) ? (s.Score + weight, s.Root) : (weight, root);
         }
-        foreach (var entry in History.All) Consider(entry.Url, History.Frecency(entry));
+        foreach (var entry in ShownHistory) Consider(entry.Url, History.Frecency(entry));
         foreach (var tab in AllTabs) Consider(tab.Url ?? "", 5);
         if (scores.Count == 0) return null;
 
@@ -530,7 +530,7 @@ public sealed partial class MainWindow
         if (tabThere is not null) return (TabItem(tabThere), completed);
 
         var rootUri = new Uri(best.Value.Root);
-        var rootTitle = History.All.FirstOrDefault(h => Normalize(h.Url) == Normalize(best.Value.Root))?.Title;
+        var rootTitle = ShownHistory.FirstOrDefault(h => Normalize(h.Url) == Normalize(best.Value.Root))?.Title;
         return (new CommandItem
         {
             Kind = CommandKind.Url,
