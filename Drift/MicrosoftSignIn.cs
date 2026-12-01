@@ -284,28 +284,41 @@ public sealed partial class MainWindow
             }
             foreach (var tab in microsoft) UnloadTab(tab);
 
-            var core = AllTabs.Select(t => t.View.CoreWebView2).FirstOrDefault(c => c is not null);
-            if (core is null)
+            // Every Profile's engine profile: Windows signs them all in, and each keeps its own cookies (only the first
+            // page's was cleared, and the other Profiles stayed signed in).
+            foreach (var engine in Profiles.Select(s => s.Engine).DistinctBy(e => e.Id, StringComparer.OrdinalIgnoreCase).ToList())
             {
-                // No page open yet: an engine of its own for a moment, on the same profile.
-                var environment = await EnvironmentAsync();
-                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-                started = await environment.CreateCoreWebView2ControllerAsync(
-                    CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)hwnd));
-                started.IsVisible = false;
-                core = started.CoreWebView2;
+                var core = AllTabs.Where(t => EngineOf(t).Id.Equals(engine.Id, StringComparison.OrdinalIgnoreCase))
+                    .Select(t => t.View.CoreWebView2).FirstOrDefault(c => c is not null);
+                if (core is null)
+                {
+                    // No page of it open: an engine of its own for a moment, on that profile.
+                    var environment = await EnvironmentAsync();
+                    var window = CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)WinRT.Interop.WindowNative.GetWindowHandle(this));
+                    if (engine.IsEngineDefault) started = await environment.CreateCoreWebView2ControllerAsync(window);
+                    else
+                    {
+                        var options = environment.CreateCoreWebView2ControllerOptions();
+                        options.ProfileName = engine.Id;
+                        started = await environment.CreateCoreWebView2ControllerAsync(window, options);
+                    }
+                    started.IsVisible = false;
+                    core = started.CoreWebView2;
+                }
+                var cookies = core.CookieManager;
+                var origins = new HashSet<string>(MicrosoftSites.KnownOrigins, StringComparer.OrdinalIgnoreCase);
+                foreach (var cookie in await cookies.GetCookiesAsync(""))
+                {
+                    if (!MicrosoftSites.OwnsCookie(cookie.Domain)) continue;
+                    if (MicrosoftSites.Origin(cookie.Domain) is { } origin) origins.Add(origin);
+                    cookies.DeleteCookie(cookie);
+                }
+                foreach (var origin in origins)
+                    await core.CallDevToolsProtocolMethodAsync("Storage.clearDataForOrigin",
+                        JsonSerializer.Serialize(new { origin, storageTypes = "all" }));
+                started?.Close();
+                started = null;
             }
-            var cookies = core.CookieManager;
-            var origins = new HashSet<string>(MicrosoftSites.KnownOrigins, StringComparer.OrdinalIgnoreCase);
-            foreach (var cookie in await cookies.GetCookiesAsync(""))
-            {
-                if (!MicrosoftSites.OwnsCookie(cookie.Domain)) continue;
-                if (MicrosoftSites.Origin(cookie.Domain) is { } origin) origins.Add(origin);
-                cookies.DeleteCookie(cookie);
-            }
-            foreach (var origin in origins)
-                await core.CallDevToolsProtocolMethodAsync("Storage.clearDataForOrigin",
-                    JsonSerializer.Serialize(new { origin, storageTypes = "all" }));
             // Microsoft tabs aren't reloaded: with automatic sign-in still on until a restart, they'd
             // be signed straight back in. They find out on their own, or come back signed out.
             return true;

@@ -8,7 +8,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <Grid Padding="8,24,12,0" RowSpacing="12">
+    <Grid Padding="8,24,12,0" RowSpacing="12" PreviewKeyDown="{x:Bind Owner.ProfileCreation_PreviewKeyDown}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />

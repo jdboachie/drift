@@ -51,7 +51,8 @@ public static class AutoPip
 
     /// <summary>
     /// The floating window's gone. Its Close pauses the video (measured in WebView2), and Back to tab
-    /// leaves it playing: so still playing, it was Back to tab, and Drift should show that tab.
+    /// leaves it playing: so still playing, it was Back to tab, and Drift should show that tab. Unless
+    /// another tab's video took the window (there's only one), which leaves this one playing too.
     /// </summary>
-    public static bool WentBackToTab(bool stillPlaying) => stillPlaying;
+    public static bool WentBackToTab(bool stillPlaying, bool takenByAnother) => stillPlaying && !takenByAnother;
 }

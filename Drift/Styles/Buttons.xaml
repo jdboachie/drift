@@ -19,6 +19,26 @@
         <Setter Property="Foreground" Value="{ThemeResource DriftIconBrush}" />
     </Style>
 
+    <!-- Only its content, with no fill on hover or press: a Profile among the switcher's dots, where its icon coming
+         forward is its hover, as in Zen (ProfileIconView). -->
+    <Style x:Key="BareButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Foreground" Value="{ThemeResource DriftIconBrush}" />
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter Background="{TemplateBinding Background}"
+                                      Content="{TemplateBinding Content}"
+                                      Padding="{TemplateBinding Padding}"
+                                      HorizontalContentAlignment="Center"
+                                      VerticalContentAlignment="Center" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- A choice in the library's history filter, filled; the one chosen gets the active fill (Library.cs). -->
     <Style x:Key="FilterChipStyle" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
         <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />

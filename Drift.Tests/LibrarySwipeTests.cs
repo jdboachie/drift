@@ -130,34 +130,54 @@ public class LibrarySwipeTests
         return (tabsGone ?? -1, libraryIn ?? -1, libraryOut ?? -1, allIn ?? -1);
     }
 
-    // Opening, as a drawer: the tabs go quickly, then the library slides in over a couple of hundred milliseconds,
-    // easing out. It had crossed its whole width in about 90ms, too fast to be seen sliding: it seemed to appear.
+    // Opening: the tabs go quickly, then the library slides in after them, never across them. Its slide is quick
+    // (about 105ms) but still seen as a slide, landing with a bounce: chosen watching it ("Lively", 2026-11-27), after a
+    // 250ms drawer felt too soft. (The first spring crossed in about 90ms and wobbled 10px: it seemed to appear.)
     [Fact]
-    public void Opened_by_a_button_the_tabs_go_quickly_then_the_library_slides_in_for_long_enough_to_be_seen()
+    public void Opened_by_a_button_the_tabs_go_quickly_then_the_library_slides_in()
     {
         var (tabsGone, libraryIn, libraryThere, _) = Timeline(open: true);
         Assert.InRange(tabsGone, 30, 90);
         Assert.True(libraryIn >= tabsGone - 15, $"library from {libraryIn}ms, tabs gone {tabsGone}ms");
-        Assert.InRange(libraryThere - libraryIn, 200, 320);
+        Assert.InRange(libraryThere - libraryIn, 90, 160);
     }
 
-    // Closing is quicker than opening: what's going away needn't be watched.
+    // Shutting, the library is gone quickly; what's going away needn't be watched.
     [Fact]
-    public void Shut_by_a_button_it_goes_quicker_than_it_came()
+    public void Shut_by_a_button_the_library_goes_quickly()
     {
-        var opening = Timeline(open: true);
-        var (tabsBack, _, libraryGone, _) = Timeline(open: false);
+        var (_, _, libraryGone, _) = Timeline(open: false);
         Assert.True(libraryGone < 140, $"library gone at {libraryGone}ms");
-        Assert.True(tabsBack < opening.LibraryOut, $"tabs back at {tabsBack}ms, opening took {opening.LibraryOut}ms");
     }
 
-    // A button or a key doesn't throw anything: no bounce. Fingers that let go moving do, a little.
+    // From a button or a key it lands with one small bounce, quickly (2026-11-27, "Lively" from the prototypes: "it doesn't
+    // 'hit' as naturally now... a tad bit more springy and a bit faster"), and shutting bounces less than opening.
     [Fact]
-    public void Only_a_throw_bounces()
+    public void From_a_button_it_lands_quickly_with_one_small_bounce()
     {
-        Assert.Equal(0, LibrarySwipe.Motion(open: true, thrown: false).Bounce);
-        Assert.Equal(0, LibrarySwipe.Motion(open: false, thrown: false).Bounce);
-        Assert.InRange(LibrarySwipe.Motion(open: true, thrown: true).Bounce, 0.1, 0.2);
+        var (opening, openPast) = Landing(open: true);
+        var (shutting, shutPast) = Landing(open: false);
+        Assert.InRange(opening, 110, 170);
+        Assert.InRange(openPast, 4, 8);
+        Assert.True(shutting <= opening, $"shut in {shutting}ms, opened in {opening}ms");
+        Assert.InRange(shutPast, 1, openPast);
+    }
+
+    /// <summary>How long a button's spring takes to be 95% of the way there, and how far past it goes.</summary>
+    private static (double Ms, double Past) Landing(bool open)
+    {
+        var motion = LibrarySwipe.Motion(open, thrown: false);
+        var (from, to) = open ? (208.0, 416.0) : (416.0, 208.0);
+        var spring = new SpringMotion(motion.Seconds, motion.Bounce) { Position = from, Target = to, Velocity = (to - from) * motion.Kick };
+        double? at = null;
+        var past = 0.0;
+        for (var ms = 1; ms <= 1500; ms++)
+        {
+            spring.Step(0.001);
+            at ??= Math.Abs(spring.Position - from) >= 0.95 * Math.Abs(to - from) ? ms : null;
+            past = Math.Max(past, (spring.Position - to) * Math.Sign(to - from));
+        }
+        return (at ?? -1, past);
     }
 
     // Springing open, past its place and back, it goes only as far as the page: sliding faster than the page to come in

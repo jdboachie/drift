@@ -31,13 +31,18 @@ public partial class App : Application
             e.Handled = true;
         };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => LogCrash(e.ExceptionObject as Exception);
-        // DRIFT_TRACE=1: every exception as it's thrown, caught or not, with where it came from, in
-        // first-chance.log. A crash XAML reports only as "Unspecified error" often starts as one of these.
-        if (Environment.GetEnvironmentVariable("DRIFT_TRACE") == "1")
-            AppDomain.CurrentDomain.FirstChanceException += (_, e) => LogFirstChance(e.Exception);
+        // Always: every exception as it's thrown, caught or not, with where it came from, in first-chance.log. A crash
+        // XAML reports only as a fail-fast ("Unspecified error", a stowed exception) starts as one of these, and the
+        // crash dump Windows keeps doesn't hold it (2026-11-27: one at 13:43 couldn't be traced back for want of it;
+        // the user: "always keep the instrumentation in... so we always have eyes on it").
+        AppDomain.CurrentDomain.FirstChanceException += (_, e) => LogFirstChance(e.Exception);
     }
 
     [ThreadStatic] private static bool _loggingFirstChance;
+    private static readonly object FirstChanceGate = new();
+
+    /// <summary>Past this, first-chance.log starts again, the last one kept as first-chance.old.log.</summary>
+    private const long FirstChanceLogCap = 8 * 1024 * 1024;
 
     private static void LogFirstChance(Exception error)
     {
@@ -47,9 +52,16 @@ public partial class App : Application
         try
         {
             var folder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Drift");
-            System.IO.Directory.CreateDirectory(folder);
-            System.IO.File.AppendAllText(System.IO.Path.Combine(folder, "first-chance.log"),
-                $"{DateTime.Now:O} [{Environment.CurrentManagedThreadId}] {error.GetType().Name}: {error.Message}{Environment.NewLine}{new System.Diagnostics.StackTrace(1, false)}{Environment.NewLine}");
+            var path = System.IO.Path.Combine(folder, "first-chance.log");
+            var entry = $"{DateTime.Now:O} [{Environment.CurrentManagedThreadId}] {error.GetType().Name}: {error.Message}{Environment.NewLine}{new System.Diagnostics.StackTrace(1, false)}{Environment.NewLine}";
+            // Threads take turns, or one's write is lost to the other's.
+            lock (FirstChanceGate)
+            {
+                System.IO.Directory.CreateDirectory(folder);
+                if (new System.IO.FileInfo(path) is { Exists: true, Length: > FirstChanceLogCap })
+                    System.IO.File.Move(path, System.IO.Path.Combine(folder, "first-chance.old.log"), overwrite: true);
+                System.IO.File.AppendAllText(path, entry);
+            }
         }
         catch
         {

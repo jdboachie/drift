@@ -24,6 +24,9 @@ internal sealed class PdfTools(IntPtr window, bool isPrivate)
     /// <summary>Viewers some window is already looking after (two regular windows see the same ones).</summary>
     private static readonly HashSet<string> Claimed = new();
 
+    /// <summary>Private windows' engine contexts: their viewers are theirs, never a regular window's.</summary>
+    private static readonly HashSet<string> PrivateContexts = new();
+
     private CoreWebView2Controller? _controller;
     private CoreWebView2? _core;
     private string? _profile;
@@ -52,6 +55,7 @@ internal sealed class PdfTools(IntPtr window, bool isPrivate)
             // Its own profile, so a private window's viewers are its own and the regular ones aren't.
             using (var me = JsonDocument.Parse(await core.CallDevToolsProtocolMethodAsync("Target.getTargetInfo", "{}")))
                 _profile = me.RootElement.GetProperty("targetInfo").TryGetProperty("browserContextId", out var id) ? id.GetString() : null;
+            if (isPrivate && _profile is not null) lock (Claimed) PrivateContexts.Add(_profile);
             await core.CallDevToolsProtocolMethodAsync("Target.setDiscoverTargets", """{"discover":true}""");
             Log("watching for PDF viewers");
         }
@@ -61,6 +65,11 @@ internal sealed class PdfTools(IntPtr window, bool isPrivate)
             Log($"PDF tools didn't start: {e.Message}");
             Close();
         }
+    }
+
+    private static bool IsPrivateContext(string context)
+    {
+        lock (Claimed) return PrivateContexts.Contains(context);
     }
 
     public void Close()
@@ -136,7 +145,10 @@ internal sealed class PdfTools(IntPtr window, bool isPrivate)
             }
             return;
         }
-        if (_profile is not null && info.TryGetProperty("browserContextId", out var profile) && profile.GetString() != _profile) return;
+        // A private window's only in its own profile; a regular window's in each of your Profiles' (each has
+        // its own engine profile: only the Default one's PDFs got the tools), but not a private window's.
+        var context = info.TryGetProperty("browserContextId", out var profile) ? profile.GetString() : null;
+        if (isPrivate ? _profile is not null && context != _profile : context is not null && IsPrivateContext(context)) return;
         lock (Claimed)
         {
             if (_viewers.ContainsKey(target) || !Claimed.Add(target)) return;

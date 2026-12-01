@@ -18,7 +18,7 @@ namespace Drift;
 /// <list type="bullet">
 /// <item>Made for you the first time you make a pull request (a repo's comparison page, then the
 /// pull request), once; or from the menu's New pull requests folder.</item>
-/// <item>Asked of GitHub's search in a hidden view signed in as your tabs are (Integrations.cs): every
+/// <item>Asked of GitHub's search in a hidden view signed in as its Profile's tabs are (Integrations.cs): every
 /// minute while Drift's in front, every five behind, and soon after you do something on github.com
 /// (Core/LiveSchedule.cs).</item>
 /// <item>New ones go at the top, with a dot until opened; under a closed folder's header they show
@@ -46,6 +46,14 @@ public sealed partial class MainWindow
 
     // In every Profile: one pull requests folder is enough, wherever it is, and it keeps filling while you're elsewhere.
     private IEnumerable<TabFolder> LiveFolders => Profiles.SelectMany(s => s.Tree.AllFolders).Where(f => f.IsLive);
+
+    /// <summary>
+    /// The engine profile of the Profile the live folder is in (null: Default), so GitHub's asked signed
+    /// in as that Profile's tabs are. Asked as Default's, a folder in another Profile got another account's
+    /// pull requests (none, for one signed in to GitHub as someone else).
+    /// </summary>
+    private string? LiveEngine =>
+        LiveFolders.FirstOrDefault() is { } folder && ProfileOf(folder)?.Engine is { IsEngineDefault: false } engine ? engine.Id : null;
 
     private void StartLiveFolders()
     {
@@ -217,7 +225,7 @@ public sealed partial class MainWindow
         _liveAskedFor = false;
         try
         {
-            var core = await Deadline.Within<CoreWebView2?>(HiddenSiteAsync(GitHubPulls.Base, engine: null), LiveOpenLimit, fallback: null);
+            var core = await Deadline.Within<CoreWebView2?>(HiddenSiteAsync(GitHubPulls.Base, LiveEngine), LiveOpenLimit, fallback: null);
             if (core is null)
             {
                 LiveLog("no answer: GitHub's page didn't open in time");
@@ -268,7 +276,8 @@ public sealed partial class MainWindow
         finally
         {
             _liveFetching = false;
-            foreach (var folder in _folderTree.AllFolders) folder.IsFetching = false;
+            // Every Profile's: switched to another meanwhile, the folder's spinner stayed for good.
+            foreach (var folder in Profiles.SelectMany(s => s.Tree.AllFolders)) folder.IsFetching = false;
         }
     }
 

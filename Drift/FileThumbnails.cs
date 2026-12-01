@@ -36,8 +36,14 @@ public static class FileThumbnails
     {
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(path);
-            using var thumbnail = await file.GetThumbnailAsync(ThumbnailMode.SingleItem, Size, ThumbnailOptions.ResizeThumbnail);
+            // Off the UI thread: asked from a list row's binding, in the middle of laying the list out, the file's lookup
+            // waited on another apartment and pumped the window's messages meanwhile, and XAML, re-entered mid-layout,
+            // took Drift down (2026-11-30, opening the Library). Only the decoding below is the UI thread's.
+            using var thumbnail = await Task.Run(async () =>
+            {
+                var file = await StorageFile.GetFileFromPathAsync(path);
+                return await file.GetThumbnailAsync(ThumbnailMode.SingleItem, Size, ThumbnailOptions.ResizeThumbnail);
+            });
             // Only an icon for its type: FileIcons has that already, drawn the same as everywhere else.
             if (thumbnail is null || thumbnail.Type != ThumbnailType.Image) return null;
             var bitmap = new BitmapImage();

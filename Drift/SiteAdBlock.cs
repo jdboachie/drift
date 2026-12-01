@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -19,6 +20,9 @@ namespace Drift;
 /// </summary>
 public sealed partial class MainWindow
 {
+    // One for each engine profile (each Profile's pages have their own blocker, Extensions.AttachOther),
+    // started as it's first needed; the switch's is the one the page in front is in.
+    private readonly Dictionary<string, AdBlockHelper> _adBlocks = new(StringComparer.OrdinalIgnoreCase);
     private AdBlockHelper? _adBlock;
     // Set while the switch is being put in place, so that isn't taken for a flick of it.
     private bool _showingSiteAdBlock;
@@ -30,7 +34,13 @@ public sealed partial class MainWindow
         AddressBar.SiteAdBlockRow.Visibility = Visibility.Collapsed;
         _siteAdBlockPage = page;
         if (AdBlockSite.HostFor(page) is null || !Settings.Current.BlockAds) return;
-        _adBlock ??= new AdBlockHelper(WinRT.Interop.WindowNative.GetWindowHandle(this), _private);
+        // The blocker of the profile the page is in: Default's said nothing about another Profile's pages, and
+        // changed nothing for them.
+        var engine = _active is { } tab ? EngineOf(tab) : _profile.Engine;
+        if (!_adBlocks.TryGetValue(engine.Id, out var helper))
+            _adBlocks[engine.Id] = helper = new AdBlockHelper(WinRT.Interop.WindowNative.GetWindowHandle(this), _private,
+                engine.IsEngineDefault ? null : engine.Id);
+        _adBlock = helper;
         var level = await _adBlock.LevelAsync(page.Host);
         if (level is null || _siteAdBlockPage != page) return;
 
@@ -65,10 +75,10 @@ public sealed partial class MainWindow
 
 /// <summary>
 /// A hidden view on uBlock Origin Lite's dashboard page, for asking it about, and changing, a
-/// site's filtering level. Started the first time it's needed; one per window, so a private
-/// window's goes with it (and with its profile).
+/// site's filtering level. Started the first time it's needed; one per window and engine profile
+/// (<paramref name="profile"/>, null for Default), so a private window's goes with it (and with its profile).
 /// </summary>
-internal sealed class AdBlockHelper(IntPtr window, bool isPrivate)
+internal sealed class AdBlockHelper(IntPtr window, bool isPrivate, string? profile)
 {
     private CoreWebView2Controller? _controller;
     private Task<CoreWebView2?>? _ready;
@@ -114,9 +124,14 @@ internal sealed class AdBlockHelper(IntPtr window, bool isPrivate)
     {
         var environment = await MainWindow.EnvironmentAsync();
         var parent = CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)window);
-        _controller = isPrivate
-            ? await environment.CreateCoreWebView2ControllerAsync(parent, MainWindow.PrivateOptions(environment))
-            : await environment.CreateCoreWebView2ControllerAsync(parent);
+        if (isPrivate) _controller = await environment.CreateCoreWebView2ControllerAsync(parent, MainWindow.PrivateOptions(environment));
+        else if (profile is null) _controller = await environment.CreateCoreWebView2ControllerAsync(parent);
+        else
+        {
+            var options = environment.CreateCoreWebView2ControllerOptions();
+            options.ProfileName = profile;
+            _controller = await environment.CreateCoreWebView2ControllerAsync(parent, options);
+        }
         _controller.IsVisible = false;
         var core = _controller.CoreWebView2;
         var blocker = (await core.Profile.GetBrowserExtensionsAsync()).FirstOrDefault(e => Extensions.IsAdBlock(e) && e.IsEnabled);

@@ -166,9 +166,13 @@ public sealed partial class MainWindow
             return;
         }
         if (!message.StartsWith("leave:", StringComparison.Ordinal)) return;
+        // Another tab's video floating (or on its way) pushed this one out: its "enter" came first,
+        // since this "leave" waits a moment in the page.
+        var taken = _pipTab is not null && _pipTab != tab && AllTabs.Contains(_pipTab)
+            || _pipOpening is not null && _pipOpening != tab;
         if (_pipTab == tab) _pipTab = null;
         KeepDrawing(tab, false);
-        if (AutoPip.WentBackToTab(stillPlaying: message == "leave:1") && tab != _active && AllTabs.Contains(tab))
+        if (AutoPip.WentBackToTab(stillPlaying: message == "leave:1", taken) && tab != _active && AllTabs.Contains(tab))
         {
             Activate(tab);
             BringToFront();

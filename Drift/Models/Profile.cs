@@ -68,11 +68,19 @@ public sealed class Profile : INotifyPropertyChanged
     }
 
     private bool _isDot;
-    /// <summary>More Profiles than the switcher has room for: it shows as a dot (ProfileOrder.Dots).</summary>
+    /// <summary>More Profiles than the switcher has room for, and not the one showing its icon: a dot (ProfileOrder.ShowsIcon).</summary>
     public bool IsDot
     {
         get => _isDot;
         set { if (_isDot != value) { _isDot = value; OnPropertyChanged(); } }
+    }
+
+    private double _switcherSlot = ProfileOrder.IconWidth;
+    /// <summary>How wide its place in the switcher is (ProfileOrder.Switcher).</summary>
+    public double SwitcherSlot
+    {
+        get => _switcherSlot;
+        set { if (_switcherSlot != value) { _switcherSlot = value; OnPropertyChanged(); } }
     }
 
     private bool _isRenaming;

@@ -124,16 +124,15 @@ public sealed class LibrarySwipe
 
     /// <summary>
     /// The spring that opens or shuts it: how long it takes, how much it bounces, and how fast it sets off (a button's
-    /// or a key's kick, times the distance, a second; fingers give their own speed). Measured 2026-11-25: the old one
-    /// (0.3s, 0.3 bounce, kick 7) had the library cross its whole width in about 90ms, too fast to be seen sliding,
-    /// then wobble 10px for 240ms more. Now, as a drawer: opening, the tabs go in about 60ms and the library slides
-    /// in over about 250ms, easing out; shutting is quicker, as what's leaving needn't be watched. Only fingers that
-    /// let go moving throw it, so only then does it bounce, a little.
+    /// or a key's kick, times the distance, a second; fingers give their own speed). The first (0.3s, 0.3 bounce, kick 7)
+    /// crossed in about 90ms and wobbled 10px; the drawer after it (0.4s, no bounce) was too soft and didn't land.
+    /// Now "Lively", chosen from the prototypes (2026-11-27): opening, 95% there in about 137ms and about 6px past over
+    /// 208px, one bounce; shutting a little quicker and bouncing less (about 3px).
     /// </summary>
     public static (double Seconds, double Bounce, double Kick) Motion(bool open, bool thrown) =>
         thrown ? (0.3, 0.15, 0)
-        : open ? (0.4, 0, 4)
-        : (0.3, 0, 5);
+        : open ? (0.3, 0.25, 5)
+        : (0.26, 0.2, 6);
 
     /// <summary>How far along from shut (0) to open (1) a width is.</summary>
     public double Way(double width) => (width - Closed) / (Open - Closed);

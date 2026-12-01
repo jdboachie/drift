@@ -460,7 +460,9 @@ internal static class Downloads
     {
         try
         {
-            if (Profiles.Any(p => p.ProfilePath == profile.ProfilePath)) return;
+            // A stale one (its pages all closed) is gone, so the next object for its profile is taken in (Extensions.PathOf).
+            Profiles.RemoveAll(p => Extensions.PathOf(p) is null);
+            if (Extensions.PathOf(profile) is not { } path || Profiles.Any(p => Extensions.PathOf(p) == path)) return;
             Profiles.Add(profile);
             ApplyFolder(profile);
         }

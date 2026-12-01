@@ -987,6 +987,7 @@ public sealed partial class MainWindow
     {
         _closedTabsVersion++;
         if (_libraryOpen && _libraryPage == "history" && _historyFilter.Source == HistorySource.ClosedTabs) ShowLibraryHistory();
+        if (_active is null) ShowEmptyPage();
     }
 
     // ── The rows ──

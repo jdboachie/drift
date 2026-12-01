@@ -136,6 +136,28 @@ public static class ProfileOrder
             ? System.Math.Sign(speed) == direction
             : System.Math.Sign(moved) == direction && System.Math.Abs(moved) >= width * LibrarySwipe.Commit);
 
-    /// <summary>More Profiles than their icons have room for show as dots.</summary>
-    public static bool Dots(int count, double room) => count * IconWidth > room;
+    /// <summary>The narrowest a dot's place in the switcher gets, still something to point at (Zen's: 10px).</summary>
+    public const double DotSlot = 10;
+
+    /// <summary>How wide each Profile's place in the switcher is, and whether they're dots.</summary>
+    public readonly record struct SwitcherFit(double Slot, bool Dots);
+
+    /// <summary>
+    /// As Zen fits its Spaces between its sidebar's buttons: the icons share the room, shrinking down to half their
+    /// size; with more than that has room for, they're dots, sharing it down to DotSlot each. Each place is whole device
+    /// pixels (at <paramref name="scale"/>), as the window rounds each one up otherwise and the last is pushed out.
+    /// </summary>
+    public static SwitcherFit Switcher(int count, double room, double scale = 1)
+    {
+        if (count <= 0 || room <= 0) return new(IconWidth, false);
+        var share = System.Math.Floor(room * scale / count) / scale;
+        return share >= IconWidth / 2 ? new(System.Math.Min(IconWidth, share), false) : new(System.Math.Max(DotSlot, share), true);
+    }
+
+    /// <summary>
+    /// Whether a Profile shows its icon in the switcher. Among dots only one does, as in Zen: the one under the pointer,
+    /// or else the one you're on.
+    /// </summary>
+    public static bool ShowsIcon(bool dots, bool isCurrent, bool isHovered, bool anyHovered) =>
+        !dots || (anyHovered ? isHovered : isCurrent);
 }

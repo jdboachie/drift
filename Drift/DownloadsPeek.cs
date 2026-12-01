@@ -150,7 +150,9 @@ public sealed partial class MainWindow
         e.Data.SetDataProvider(StandardDataFormats.StorageItems, async request =>
         {
             var deferral = request.GetDeferral();
-            try { request.SetData(new IStorageItem[] { await StorageFile.GetFileFromPathAsync(path) }); }
+            // Looked up off the window's thread, as FileThumbnails does: the lookup waits on another apartment and
+            // lets the window's messages through meanwhile.
+            try { request.SetData(new IStorageItem[] { await Task.Run(() => StorageFile.GetFileFromPathAsync(path).AsTask()) }); }
             catch { }
             finally { deferral.Complete(); }
         });

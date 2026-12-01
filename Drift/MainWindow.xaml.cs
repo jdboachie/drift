@@ -396,8 +396,9 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.SetBorderAndTitleBar(true, false);
         // Acrylic, like the Start menu: the windows behind show through, blurred. (Mica only takes
-        // its colour from the wallpaper.) Windows turns it solid while the window isn't active.
-        SystemBackdrop = new DesktopAcrylicBackdrop();
+        // its colour from the wallpaper.) Windows turns it solid while the window isn't active. A little clearer than
+        // Windows' own (ClearAcrylicBackdrop).
+        SystemBackdrop = new ClearAcrylicBackdrop();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1400, 900));
 
         History.Load();
@@ -408,7 +409,11 @@ public sealed partial class MainWindow : Window
             OpenWindows.Remove(this);
             // First: a toast's time can run out while the rest closes (Press again to close's did, and crashed).
             foreach (var toast in new[] { BookmarkToast, CopiedToast, CloseAgainHint, UndoToast }) toast.Stop();
-            _adBlock?.Close();
+            // And a spring's landing: one firing as the window went, it set Translation on an element already torn down.
+            if (Content?.XamlRoot is { } root) Spring.StopIn(root);
+            // Closed tabs kept asleep go with it, their timers too.
+            ForgetSleepingPages();
+            foreach (var helper in _adBlocks.Values) helper.Close();
             _pdfTools?.Close();
             StopCalendar();
             StopMail();
@@ -555,7 +560,8 @@ public sealed partial class MainWindow : Window
                         InProfile(profiles[profileAt], () =>
                         {
                             opening.Add(restoring[index] = CreateTabAsync(uri, place, activate: index == session.Active,
-                                deferLoad: true, title: saved.Title, home: home, folder: folder, name: saved.Name, icon: saved.Icon));
+                                deferLoad: true, title: saved.Title, home: home, folder: folder, name: saved.Name, icon: saved.Icon,
+                                history: saved.History));
                             // It's in its folder already (added before the first await): note where it goes.
                             if (folder is not null) _folderTree.AddSaved((IFolderTab)folder.Children[^1], folder, saved.Position);
                         });
@@ -656,6 +662,8 @@ public sealed partial class MainWindow : Window
         var savedAt = new Dictionary<BrowserTab, int>();
         void SaveTab(BrowserTab tab, int profile, FolderTree? tree)
         {
+            // Once, with the first Profile it's in: a tab saved twice comes back as two.
+            if (savedAt.ContainsKey(tab)) return;
             if (!keepAll && !tab.IsPinned) return;
             var home = tab.HomeUri?.ToString();
             var url = keepAll ? tab.Url : home;
@@ -677,9 +685,11 @@ public sealed partial class MainWindow : Window
                 Home = home,
                 Folder = tab.Folder?.Id,
                 Position = tree?.PositionOf(tab),
+                // Back and forward come back after a restart (a pinned tab saved on its home page starts afresh there).
+                History = url == tab.Url ? tab.History : null,
                 // An Essential says its Profile, the first too: without one, it's from a file before they were a Profile's.
                 Profile = profile > 0 || tab.Place == TabPlace.Essential ? profile : null,
-            });
+            }.ForFile());
         }
         for (var s = 0; s < Profiles.Count; s++)
             foreach (var tab in TabsIn(Profiles[s])) SaveTab(tab, s, Profiles[s].Tree);
@@ -701,7 +711,7 @@ public sealed partial class MainWindow : Window
                         Profile = s > 0 ? s : null,
                     });
                 }
-        data.Closed = _closedTabs.TakeLast(MaxClosedTabs).ToList();
+        data.Closed = _closedTabs.TakeLast(MaxClosedTabs).Select(t => t.ForFile()).ToList();
         Session.Save(data, wait);
     }
 
@@ -719,9 +729,11 @@ public sealed partial class MainWindow : Window
     private async Task<BrowserTab> CreateTabAsync(Uri uri, TabPlace place, bool activate,
         bool deferLoad = false, string? title = null, Uri? home = null, int? index = null, TabFolder? folder = null,
         string? name = null, string? icon = null, CoreWebView2NewWindowRequestedEventArgs? forPage = null,
-        BrowserTab? openedFrom = null, EngineProfile? engine = null)
+        BrowserTab? openedFrom = null, EngineProfile? engine = null, TabHistory? history = null)
     {
         if (place == TabPlace.Folder && folder is null) place = TabPlace.Pinned;
+        // A list to come back with, if it ends on this page (a pinned tab put back on its home page starts afresh).
+        if (history is not { Pages.Count: > 1 } || !history.EndsOn(uri)) history = null;
         var view = NewTabView();
         WebHost.Children.Add(view);
 
@@ -734,8 +746,11 @@ public sealed partial class MainWindow : Window
             IsUnloaded = deferLoad,
             Name = name,
             OpenedFrom = openedFrom is null ? null : new WeakReference<BrowserTab>(openedFrom),
-            // Its Profile's profile (ProfileData.cs).
-            Engine = engine ?? _profile.Engine,
+            // Its Profile's profile (ProfileData.cs): its folder's, for one going into a folder (a live folder fills in
+            // whichever Profile it's in, and its pull requests opened signed in as the Profile you were on).
+            Engine = engine ?? (folder is not null && place == TabPlace.Folder ? ProfileOf(folder) : null)?.Engine ?? _profile.Engine,
+            History = history,
+            PendingHistory = forPage is null ? history : null,
         };
         _tabJustMade = tab;
         if (icon is not null) _ = SetTabIconAsync(tab, icon);
@@ -820,7 +835,85 @@ public sealed partial class MainWindow : Window
         tab.PendingUri = null;
         tab.IsUnloaded = false;
         StartupTrace.Mark($"navigate {uri.Host}");
+        if (tab.PendingHistory is { } history && history.EndsOn(uri))
+        {
+            tab.PendingHistory = null;
+            _ = RebuildHistoryAsync(tab, history);
+            return;
+        }
+        tab.PendingHistory = null;
         Navigate(tab, uri);
+    }
+
+    /// <summary>
+    /// A tab's back and forward list built again in its new page (TabHistory.Rebuild): the stand-ins one after
+    /// another, then the page it was on. Only that page loads; the others, as you go back or forward to them.
+    /// </summary>
+    private static async Task RebuildHistoryAsync(BrowserTab tab, TabHistory history)
+    {
+        var view = tab.View;
+        var core = view.CoreWebView2;
+        var plan = history.Rebuild();
+        tab.RebuildingHistory = true;
+        try
+        {
+            foreach (var standIn in plan.StandIns)
+            {
+                if (tab.View != view) return;
+                var loaded = new TaskCompletionSource();
+                void Done(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs e) => loaded.TrySetResult();
+                core.NavigationCompleted += Done;
+                try
+                {
+                    core.Navigate(standIn);
+                    // A stand-in is a few hundred bytes of nothing; one that hasn't loaded by now isn't going to.
+                    await Task.WhenAny(loaded.Task, Task.Delay(2000));
+                }
+                finally
+                {
+                    core.NavigationCompleted -= Done;
+                }
+            }
+            if (tab.View != view) return;
+            if (plan.ThenLoad is { } page && Uri.TryCreate(page, UriKind.Absolute, out var uri))
+            {
+                tab.RebuildingHistory = false;
+                Navigate(tab, uri);
+                return;
+            }
+            // Back to the page it was on, whose stand-in swaps itself for it; the pages after it are left forward.
+            using var list = JsonDocument.Parse(await core.CallDevToolsProtocolMethodAsync("Page.getNavigationHistory", "{}"));
+            var entries = list.RootElement.GetProperty("entries");
+            var at = list.RootElement.GetProperty("currentIndex").GetInt32() - plan.StepsBack;
+            if (at < 0 || at >= entries.GetArrayLength()) return;
+            tab.RebuildingHistory = false;
+            await core.CallDevToolsProtocolMethodAsync("Page.navigateToHistoryEntry",
+                $"{{\"entryId\":{entries[at].GetProperty("id").GetInt32()}}}");
+        }
+        catch
+        {
+            // Its engine went (the tab closed): nothing to build.
+        }
+        finally
+        {
+            if (tab.View == view) tab.RebuildingHistory = false;
+        }
+    }
+
+    /// <summary>A tab's list read again as you browse, for when it's closed, saved or unloaded (TabHistory).</summary>
+    private static async Task ReadTabHistoryAsync(BrowserTab tab, CoreWebView2 core)
+    {
+        if (tab.RebuildingHistory || tab.View.CoreWebView2 != core) return;
+        try
+        {
+            var reply = await core.CallDevToolsProtocolMethodAsync("Page.getNavigationHistory", "{}");
+            if (tab.RebuildingHistory || tab.View.CoreWebView2 != core) return;
+            if (TabHistory.Read(reply) is { } history) tab.History = history;
+        }
+        catch
+        {
+            // The engine's going: it has no history to read.
+        }
     }
 
     /// <summary>
@@ -990,6 +1083,7 @@ public sealed partial class MainWindow : Window
     private void WireTab(BrowserTab tab)
     {
         var core = tab.View.CoreWebView2;
+        WireFullScreen(tab.View, core);
 
         core.DocumentTitleChanged += (_, _) =>
         {
@@ -998,13 +1092,21 @@ public sealed partial class MainWindow : Window
             if (tab == _active) UpdateChrome();
         };
         if (!_private) RecordHistory(core);
+        // Its back and forward list, kept up for when it's closed, saved or unloaded (TabHistory).
+        core.HistoryChanged += (_, _) => _ = ReadTabHistoryAsync(tab, core);
+        core.NavigationCompleted += (_, _) => _ = ReadTabHistoryAsync(tab, core);
 
-        core.FaviconChanged += async (_, _) => tab.Favicon = await LoadFaviconAsync(core, remember: !_private);
+        core.FaviconChanged += async (_, _) =>
+        {
+            // A stand-in has none: the page it stands for keeps its own while it's swapped in.
+            if (TabHistory.StandsFor(core.Source) is not null) return;
+            tab.Favicon = await LoadFaviconAsync(core, remember: !_private);
+        };
 
         core.SourceChanged += (_, _) =>
         {
             var before = tab.LastUrl;
-            tab.LastUrl = core.Source;
+            tab.LastUrl = TabHistory.Real(core.Source);
             if (tab == _active) UpdateChrome();
             SaveSessionSoon();
             NoteLivePage(before, core.Source);
@@ -1089,14 +1191,15 @@ public sealed partial class MainWindow : Window
     /// <param name="stillPeek">For Peek's page: false once it has become a tab, which records its own.</param>
     private static void RecordHistory(CoreWebView2 core, Func<bool>? stillPeek = null)
     {
+        // A stand-in in a tab's rebuilt list (TabHistory) isn't a page you went to.
         core.SourceChanged += (_, e) =>
         {
-            if (stillPeek?.Invoke() == false) return;
+            if (stillPeek?.Invoke() == false || TabHistory.StandsFor(core.Source) is not null) return;
             History.Record(core.Source, e.IsNewDocument ? null : core.DocumentTitle);
         };
         core.NavigationCompleted += (_, e) =>
         {
-            if (stillPeek?.Invoke() == false) return;
+            if (stillPeek?.Invoke() == false || TabHistory.StandsFor(core.Source) is not null) return;
             History.SetTitle(core.Source, core.DocumentTitle);
             // A site that says how to search it, for the command bar (SiteSearchBar.cs).
             if (e.IsSuccess) SiteSearchStore.Notice(core);
@@ -1158,6 +1261,8 @@ public sealed partial class MainWindow : Window
             ShowProfile(profile, show: tab);
             return;
         }
+        // Another tab: the page in full screen leaves it, as in every browser.
+        if (_fullScreenView is { } full && full != tab.View) LeavePageFullScreen(askPage: true);
         var left = _active;
         _active = tab;
         // What each Profile comes back to, an Essential too.
@@ -1259,6 +1364,8 @@ public sealed partial class MainWindow : Window
         tab.View = view;
 
         var home = tab.HomeUri ?? (Uri.TryCreate(tab.Url, UriKind.Absolute, out var here) ? here : null);
+        // Back and forward stay, as Chrome keeps them for a tab it unloads (not a pinned tab's, back to its home page).
+        tab.PendingHistory = home is not null && tab.History?.EndsOn(home) == true ? tab.History : null;
         tab.PendingUri = home;
         tab.Crash = TabCrash.None;
         tab.IsUnloaded = true;
@@ -1299,11 +1406,12 @@ public sealed partial class MainWindow : Window
         }
         if (tab == _peekOwner) ClosePeek(animate: false);
         BrowserTab? neighbour;
+        SessionTab? remembered = null;
         if (tab.Place == TabPlace.Folder)
         {
             var index = tab.Folder?.Children.IndexOf(tab) ?? -1;
             if (index < 0) return;
-            if (remember) RememberClosed(tab, index);
+            if (remember) remembered = RememberClosed(tab, index);
             // The next tab showing in its group list, else the one before.
             var showing = GroupRowsOf(tab).OfType<BrowserTab>().ToList();
             var row = showing.IndexOf(tab);
@@ -1317,7 +1425,7 @@ public sealed partial class MainWindow : Window
             var list = CollectionFor(tab.Place);
             var index = list.IndexOf(tab);
             if (index < 0) return;
-            if (remember) RememberClosed(tab, index);
+            if (remember) remembered = RememberClosed(tab, index);
 
             _syncingSelection = true;
             list.RemoveAt(index);
@@ -1325,8 +1433,13 @@ public sealed partial class MainWindow : Window
             neighbour = list.Count > 0 ? list[Math.Min(index, list.Count - 1)] : null;
         }
 
+        EndFullScreenOf(tab.View);
+        // Hidden first: only a page the engine knows isn't showing can be put to sleep (SleepingPages.cs).
+        tab.View.Visibility = Visibility.Collapsed;
         (tab.View.Parent as Panel)?.Children.Remove(tab.View);
-        try { tab.View.Close(); } catch { }
+        // Reopened in the next few minutes, it comes back as it was (SleepingPages.cs).
+        if (remembered is null || !KeepAsleep(tab, remembered))
+            try { tab.View.Close(); } catch { }
         Unpick(tab);
         _recentTabs.Remove(tab);
         _shownPages.Remove(tab);
@@ -1473,6 +1586,7 @@ public sealed partial class MainWindow : Window
         };
         // These stand down once the page has become a tab (PromotePeekToTab), and WireTab's take over.
         core.WebMessageReceived += (_, e) => { if (_peekView == view) OnWebMessage(e, source: null); };
+        WireFullScreen(view, core);
         if (!_private)
         {
             core.DocumentTitleChanged += (_, _) => { if (_peekView == view) History.SetTitle(core.Source, core.DocumentTitle); };
@@ -1761,6 +1875,7 @@ public sealed partial class MainWindow : Window
 
     private void RemovePeekView(WebView2 view)
     {
+        EndFullScreenOf(view);
         PeekWebHost.Children.Remove(view);
         try { view.Close(); } catch { }
     }
@@ -2443,10 +2558,13 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>The next time XAML draws a frame.</summary>
+    /// <summary>
+    /// The next time XAML draws a frame. What comes after carries on outside the frame, never inside it: a page shown
+    /// from inside it ends Drift (AfterFrames).
+    /// </summary>
     private static Task NextFrameAsync()
     {
-        var drawn = new TaskCompletionSource();
+        var drawn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnRendering(object? sender, object e)
         {
             CompositionTarget.Rendering -= OnRendering;
@@ -2494,7 +2612,7 @@ public sealed partial class MainWindow : Window
         if (address.Length > 0) AddressBar.Text.ClearValue(TextBlock.ForegroundProperty);
         else AddressBar.Text.Foreground = (Brush)Application.Current.Resources["DriftSecondaryTextBrush"];
 
-        EmptyText.Visibility = _active is null ? Visibility.Visible : Visibility.Collapsed;
+        ShowEmptyPage();
         var app = _private ? "Drift Private" : "Drift";
         Title = _active is null ? app : $"{_active.Title} – {app}";
         ShowSiteSecurity();
@@ -2727,6 +2845,7 @@ public sealed partial class MainWindow : Window
             };
             Root.KeyboardAccelerators.Add(accelerator);
         }
+        ShowEmptyPage();
     }
 
     // ───────────────────────── Switching and reopening tabs ─────────────────────────
@@ -2770,9 +2889,11 @@ public sealed partial class MainWindow : Window
     // Closed tabs, oldest first; saved with the session so they survive a restart.
     private readonly List<SessionTab> _closedTabs = new();
 
-    private void RememberClosed(BrowserTab tab, int index)
+    private SessionTab? RememberClosed(BrowserTab tab, int index)
     {
-        if (ClosedEntry(tab, index) is { } entry) RememberClosed(entry);
+        if (ClosedEntry(tab, index) is not { } entry) return null;
+        RememberClosed(entry);
+        return entry;
     }
 
     private void RememberClosed(SessionTab entry)
@@ -2800,6 +2921,8 @@ public sealed partial class MainWindow : Window
             Home = tab.HomeUri?.ToString(),
             Index = index,
             Folder = tab.Folder?.Id,
+            // Back and forward come back with it, as in Chrome and Zen.
+            History = tab.History,
         };
     }
 
@@ -2823,8 +2946,10 @@ public sealed partial class MainWindow : Window
         var folder = saved.Folder is { } id ? _folderTree.AllFolders.FirstOrDefault(f => f.Id == id) : null;
         var index = saved.Index;
         if (place == TabPlace.Folder && folder is null) (place, index) = (TabPlace.Pinned, null);
+        // Closed just now, it's still asleep: back as it was (SleepingPages.cs).
+        if (TryWakeSleepingPage(saved, place, folder, index)) return;
         _ = CreateTabAsync(uri, place, activate: true, title: saved.Title, home: home, index: index, folder: folder,
-            name: saved.Name, icon: saved.Icon);
+            name: saved.Name, icon: saved.Icon, history: saved.History);
     }
 
     // ───────────────────────── Crashed pages ─────────────────────────
@@ -3713,8 +3838,9 @@ public sealed partial class MainWindow : Window
         }
         if (e.Items.FirstOrDefault() is not BrowserTab tab) { e.Cancel = true; return; }
         // The press this drag began with switched to it (TabPressing.cs): the tab you were on comes back, so dropped
-        // on the page, this one goes beside that one.
-        if (_pressSwitchedFrom is { } was && AllTabs.Contains(was)) Activate(was);
+        // on the page, this one goes beside that one. Only from this Profile: one from another would take you there
+        // mid-drag, and the drop would then land in the wrong Profile's lists.
+        if (_pressSwitchedFrom is { } was && ShownTabs.Contains(was)) Activate(was);
         _pressSwitchedFrom = null;
         _dragTab = tab;
         e.Data.RequestedOperation = DataPackageOperation.Move;
@@ -3932,6 +4058,9 @@ public sealed partial class MainWindow : Window
         }
         if (_dragTab is not { } tab || DropPlace(sender) is not { } place) return;
         if (tab.IsSplitRow && place != TabPlace.Regular) return;
+        // Only a tab of the Profile on screen: moving one from another would take it out of this one's lists (where it
+        // isn't) and leave it in both, and going to either would then bring you back to the other.
+        if (ProfileOf(tab) != _profile) return;
         e.Handled = true;
         if (sender == EssentialList && essentialLanding is { } land)
         {
@@ -4549,8 +4678,9 @@ public sealed partial class MainWindow : Window
                     .SelectMany(r => Areas.Carve(new Area(r.X, r.Y, r.Width, r.Height), cut))
                     .Select(a => new Rect(a.X, a.Y, a.Width, a.Height))
                     .ToList();
-        // The command bar's layer covers the window, and a click anywhere outside it closes it.
-        if (_commandBarOpen) rects.Clear();
+        // The command bar's layer covers the window, and a click anywhere outside it closes it. A page in full screen
+        // covers it too, and takes every click.
+        if (_commandBarOpen || _fullScreenView is not null) rects.Clear();
 
         var scale = Root.XamlRoot.RasterizationScale;
         var pixels = rects
@@ -4618,6 +4748,8 @@ public sealed partial class MainWindow : Window
 
     private static string DisplayUrl(string? url)
     {
+        // A stand-in in a rebuilt list (TabHistory) shows the page it stands for, never its own address.
+        url = TabHistory.Real(url);
         if (string.IsNullOrEmpty(url) || url == "about:blank") return "";
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || string.IsNullOrEmpty(uri.Host)) return url;
         return uri.Host.StartsWith("www.") ? uri.Host[4..] : uri.Host;
@@ -4655,9 +4787,27 @@ public sealed partial class MainWindow : Window
 
     private void ShowStartupError(Exception ex)
     {
+        _engineFailed = true;
         EmptyText.Text =
             "The web engine didn't start. Check that the Microsoft Edge WebView2 Runtime is installed " +
             $"(it ships with Windows 11), then restart Drift.\n\n{ex.Message}";
         EmptyText.Visibility = Visibility.Visible;
+        ShowEmptyPage();
     }
+
+    // The web engine didn't start: its message takes the empty page's place.
+    private bool _engineFailed;
+
+    /// <summary>
+    /// The page with no tab in front: what you can do, each with its keys as Settings has them (Core/EmptyPage.cs).
+    /// Reopen closed tab only while there's one to bring back (ClosedTabsChanged), and the keys follow Settings (ApplyShortcuts).
+    /// </summary>
+    private void ShowEmptyPage()
+    {
+        var shown = _active is null && !_engineFailed;
+        EmptyHints.Visibility = Ui.Shown(shown);
+        if (shown) EmptyHints.Show(EmptyPage.Rows(ShortcutKeys("newtab"), ShortcutKeys("reopen"), _closedTabs.Count > 0));
+    }
+
+    private static string[] ShortcutKeys(string id) => Settings.ShortcutFor(Settings.Actions.First(a => a.Id == id)).Parts().ToArray();
 }

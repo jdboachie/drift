@@ -32,6 +32,8 @@ public sealed partial class MainWindow
         {
             // Cancelled (a link Peek took), or a redirect of one already under way: nothing's left yet.
             if (e.Cancel || e.IsRedirected || tab.View.CoreWebView2 != core) return;
+            // A stand-in in a rebuilt list (TabHistory) is blank: nothing worth a picture.
+            if (TabHistory.StandsFor(core.Source) is not null) return;
             if (pictures.Current is { } leaving && tab.View.Visibility == Visibility.Visible)
                 _ = PictureLeavingAsync(core, pictures, leaving);
         };

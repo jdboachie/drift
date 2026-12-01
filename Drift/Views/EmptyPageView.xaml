@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The page with no tab in front (a Profile with no tabs yet, or its last one closed): what you can do, each with its
+     keys, as quiet text rather than buttons (Core/EmptyPage.cs). Filled by MainWindow.ShowEmptyPage. -->
+<UserControl
+    x:Class="Drift.EmptyPageView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <StackPanel x:Name="Rows"
+                MaxWidth="300"
+                Margin="24"
+                Spacing="4"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Center" />
+</UserControl>

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
@@ -35,12 +36,16 @@ public sealed partial class MainWindow
     private const int SkipSeconds = 10;
     private const float CompactHeight = 40;
 
+    // The folders' and splits' card's roundness (MediaCardView), which its cut while it grows follows.
+    private const float MediaCornerRadius = 10;
+
     // The tab the controller is for, if it's showing.
     private BrowserTab? _mediaTab;
     private DispatcherQueueTimer? _mediaTimer;
 
-    // Closed with ×: it stays away until the tab starts playing again.
-    private BrowserTab? _mediaDismissed;
+    // Closed with ×: each stays away until its tab starts playing again. Every one, not just the
+    // last: with one remembered, closing the second brought the first back, round and round.
+    private readonly HashSet<BrowserTab> _mediaDismissed = [];
 
     /// <summary>
     /// Page side: the media element last played (an Audio() never put in the page too), and the
@@ -141,7 +146,7 @@ public sealed partial class MainWindow
             {
                 tab.AudioSince = Environment.TickCount64;
                 // Playing again after its controller was closed: it's back.
-                if (playing && _mediaDismissed == tab) _mediaDismissed = null;
+                if (playing) _mediaDismissed.Remove(tab);
             }
             tab.IsPlayingAudio = playing;
             tab.IsMuted = core.IsMuted;
@@ -193,7 +198,8 @@ public sealed partial class MainWindow
     private void UpdateMediaBar()
     {
         var now = Environment.TickCount64;
-        var tabs = AllTabs.Where(t => t.IsMedia && t.AudioSince is not null && !t.IsUnloaded && t.View.CoreWebView2 is not null && t != _mediaDismissed)
+        _mediaDismissed.RemoveWhere(t => !AllTabs.Contains(t));
+        var tabs = AllTabs.Where(t => t.IsMedia && t.AudioSince is not null && !t.IsUnloaded && t.View.CoreWebView2 is not null && !_mediaDismissed.Contains(t))
             .Select(t => new MediaTab(t, t.IsPlayingAudio, t.AudioSince!.Value)).ToList();
         var tab = MediaBar.Pick(tabs, now) as BrowserTab;
         if (tab != _mediaTab)
@@ -295,7 +301,7 @@ public sealed partial class MainWindow
     internal async void MediaClose_Click(object sender, RoutedEventArgs e)
     {
         if (_mediaTab is not { } tab) return;
-        _mediaDismissed = tab;
+        _mediaDismissed.Add(tab);
         UpdateMediaBar();
         await RunMediaAsync("window.__driftMedia && window.__driftMedia.pause()", tab);
     }
@@ -398,7 +404,7 @@ public sealed partial class MainWindow
             _mediaGrow = compositor.CreatePropertySet();
             _mediaGrow.InsertScalar("T", 0);
         }
-        BindGrow(MediaCard.Body, MediaCard.Back, _mediaGrow, width, height);
+        BindGrow(MediaCard.Body, MediaCard.Back, _mediaGrow, width, height, MediaCornerRadius);
 
         // The card is see-through, like a selected tab, so the tabs it would cover are cut off above
         // it as it rises: under it there's only the sidebar. A meeting card above it goes up with it
@@ -407,11 +413,10 @@ public sealed partial class MainWindow
         CutTabs();
         BindMeetingPush();
 
-        // The solid card and the new rows fade in as it opens, and out as it shuts.
-        MediaCard.Plate.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(150) };
+        // The new rows fade in as it opens, and out as it shuts; the card stays the same see-through one.
         MediaCard.Header.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(150) };
         MediaCard.Progress.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(150) };
-        MediaCard.Plate.Opacity = MediaCard.Header.Opacity = MediaCard.Progress.Opacity = expand ? 1 : 0;
+        MediaCard.Header.Opacity = MediaCard.Progress.Opacity = expand ? 1 : 0;
 
         if (animate)
         {
@@ -455,7 +460,7 @@ public sealed partial class MainWindow
         _mediaExpanded = false;
         var generation = ++_mediaGeneration;
         _mediaPollTimer?.Stop();
-        MediaCard.Plate.Opacity = MediaCard.Header.Opacity = MediaCard.Progress.Opacity = 0;
+        MediaCard.Header.Opacity = MediaCard.Progress.Opacity = 0;
         _ = FinishCollapseAsync(generation, 0);
     }
 

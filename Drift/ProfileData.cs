@@ -153,6 +153,11 @@ public sealed partial class MainWindow
             foreach (var tab in TabsIn(profile).ToList()) RemoveTab(tab, remember: false);
         });
         if (_sparePeekProfile == profile.Engine) DropSparePeekView();
+        if (_adBlocks.Remove(profile.Engine.Id, out var adBlock))
+        {
+            if (_adBlock == adBlock) _adBlock = null;
+            adBlock.Close();
+        }
         Profiles.Remove(profile);
         DeletedProfileIds.Add(profile.Engine.Id);
         SaveSessionSoon();

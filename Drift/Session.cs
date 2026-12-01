@@ -33,6 +33,17 @@ internal sealed class SessionTab
     /// <summary>For closed tabs, when it was closed (UTC), for the library's Closed tabs. Missing from older files.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? Closed { get; set; }
+    /// <summary>Its back and forward list (TabHistory), so it comes back with it. Missing from older files.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TabHistory? History { get; set; }
+
+    /// <summary>As written to the session file: its history cut to what Firefox keeps there (TabHistory.SavedBack).</summary>
+    public SessionTab ForFile()
+    {
+        var copy = (SessionTab)MemberwiseClone();
+        copy.History = History is { Pages.Count: > 1 } history ? history.Trimmed(TabHistory.SavedBack, TabHistory.KeptEachWay) : null;
+        return copy;
+    }
     /// <summary>
     /// Split view, as saved before splits had rows of their own (SessionData.Splits): this tab is the
     /// right-hand page beside the tab before it, the left taking SplitRatio of the width. Read, not written.

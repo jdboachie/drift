@@ -300,12 +300,12 @@ public sealed partial class MainWindow
     /// the card stretches up to fill it, its contents staying where they are. Bound to its size, so it's
     /// bound again when that changes (the sidebar resized while it's open).
     /// </summary>
-    private static void BindGrow(UIElement bodyElement, UIElement backElement, CompositionPropertySet grow, float width, float height)
+    private static void BindGrow(UIElement bodyElement, UIElement backElement, CompositionPropertySet grow, float width, float height, float cornerRadius = 8)
     {
         var body = ElementCompositionPreview.GetElementVisual(bodyElement);
         var compositor = body.Compositor;
         var shape = compositor.CreateRoundedRectangleGeometry();
-        shape.CornerRadius = new Vector2(8);
+        shape.CornerRadius = new Vector2(cornerRadius);
         ExpressionAnimation Bind(string expression)
         {
             var animation = compositor.CreateExpressionAnimation(expression);
@@ -339,7 +339,7 @@ public sealed partial class MainWindow
     {
         if (_mediaGrow is null || ElementCompositionPreview.GetElementVisual(MediaCard.Body).Clip is null) return;
         var (width, height) = ((float)e.NewSize.Width, (float)e.NewSize.Height);
-        BindGrow(MediaCard.Body, MediaCard.Back, _mediaGrow, width, height);
+        BindGrow(MediaCard.Body, MediaCard.Back, _mediaGrow, width, height, MediaCornerRadius);
         _mediaGrowth = Math.Max(0, height - CompactHeight);
         CutTabs();
         BindMeetingPush();

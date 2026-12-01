@@ -1,18 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- A Profile in the switcher at the bottom of the sidebar (Profiles.cs), as Arc has them between its archive and +: its
-     icon, or a dot for one with no icon of its own (two globes side by side can't be told apart) and for all of them
-     when there are more than there's room for. The one you're on is drawn full, the others faded, and it
-     switches at once. Click to go there; right-click for its menu. What's done in it is the window's (MainWindow.Of). -->
+     icon, or a dot for one with no icon of its own (two globes side by side can't be told apart). The one you're on is
+     drawn full, the others faded, and it switches at once. With more than there's room for, they fit as Zen's Spaces
+     do (ProfileOrder.Switcher): the icons shrink to share the room, then all but one are small dots, the one under the
+     pointer (or else the one you're on) showing its icon. Click to go there; right-click for its menu. What's done in
+     it is the window's (MainWindow.Of). -->
 <UserControl
     x:Class="Drift.ProfileIconView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Drift">
 
-    <Button Width="28" Height="28" Padding="0" MinWidth="0" MinHeight="0"
-            Style="{StaticResource IconButtonStyle}"
+    <Button Width="{x:Bind Profile.SwitcherSlot, Mode=OneWay}" Height="28" Padding="0" MinWidth="0" MinHeight="0"
+            Style="{x:Bind local:ProfileIconView.ButtonStyle(Profile.SwitcherSlot), Mode=OneWay}"
             Tag="{x:Bind Profile, Mode=OneWay}"
             Click="Profile_Click"
+            PointerEntered="Profile_PointerEntered"
+            PointerExited="Profile_PointerExited"
+            PointerCanceled="Profile_PointerExited"
             ToolTipService.ToolTip="{x:Bind Profile.Name, Mode=OneWay}"
             AutomationProperties.Name="{x:Bind Profile.Name, Mode=OneWay}">
         <Button.ContextFlyout>
@@ -20,15 +25,34 @@
             <MenuFlyout ShouldConstrainToRootBounds="False" Opening="ProfileMenu_Opening" Opened="SidebarMenu_Opened" Closed="SidebarMenu_Closed" />
         </Button.ContextFlyout>
         <Grid Opacity="{x:Bind local:ProfileIconView.Strength(Profile.IsCurrent), Mode=OneWay}">
-            <FontIcon Glyph="{x:Bind Profile.Glyph, Mode=OneWay}" FontFamily="{x:Bind local:Ui.IconFont(Profile.Glyph), Mode=OneWay}" FontSize="14"
-                      Foreground="{ThemeResource DriftIconBrush}"
-                      Visibility="{x:Bind local:ProfileIconView.ShowsGlyph(Profile.Icon, Profile.IsDot), Mode=OneWay}" />
-            <!-- Room either side: an emoji is wider than its size (IconPicker.cs, DrawIconAsync). -->
-            <TextBlock Text="{x:Bind Profile.Emoji, Mode=OneWay}" FontSize="13" FontFamily="Segoe UI Emoji"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-4,0"
-                       Visibility="{x:Bind local:ProfileIconView.ShowsEmoji(Profile.HasEmoji, Profile.IsDot), Mode=OneWay}" />
-            <Ellipse Width="6" Height="6" Fill="{ThemeResource DriftIconBrush}"
-                     Visibility="{x:Bind local:ProfileIconView.ShowsDot(Profile.Icon, Profile.IsDot), Mode=OneWay}" />
+            <!-- Its icon; among dots, it shrinks into a dot as the dot comes in, in Zen's 150ms. It asks for no room (the
+                 negative margins), so in a place narrower than itself it's drawn whole over the edges, not cut off. -->
+            <Grid Width="20" Height="20" Margin="-10" CenterPoint="10,10,0"
+                  Opacity="{x:Bind local:ProfileIconView.FaceOpacity(Profile.IsDot), Mode=OneWay}"
+                  Scale="{x:Bind local:ProfileIconView.FaceScale(Profile.IsDot), Mode=OneWay}">
+                <Grid.OpacityTransition>
+                    <ScalarTransition Duration="0:0:0.15" />
+                </Grid.OpacityTransition>
+                <Grid.ScaleTransition>
+                    <Vector3Transition Duration="0:0:0.15" />
+                </Grid.ScaleTransition>
+                <FontIcon Glyph="{x:Bind Profile.Glyph, Mode=OneWay}" FontFamily="{x:Bind local:Ui.IconFont(Profile.Glyph), Mode=OneWay}" FontSize="14"
+                          Foreground="{ThemeResource DriftIconBrush}"
+                          Visibility="{x:Bind local:ProfileIconView.ShowsGlyph(Profile.Icon), Mode=OneWay}" />
+                <!-- Room either side: an emoji is wider than its size (IconPicker.cs, DrawIconAsync). -->
+                <TextBlock Text="{x:Bind Profile.Emoji, Mode=OneWay}" FontSize="13" FontFamily="Segoe UI Emoji"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" Margin="-4,0"
+                           Visibility="{x:Bind local:Ui.Shown(Profile.HasEmoji), Mode=OneWay}" />
+                <Ellipse Width="6" Height="6" Fill="{ThemeResource DriftIconBrush}"
+                         Visibility="{x:Bind local:ProfileIconView.ShowsOwnDot(Profile.Icon), Mode=OneWay}" />
+            </Grid>
+            <!-- Among dots, the small dot it shows as (Zen's 4px). -->
+            <Ellipse Width="4" Height="4" Fill="{ThemeResource DriftIconBrush}" IsHitTestVisible="False"
+                     Opacity="{x:Bind local:ProfileIconView.DotOpacity(Profile.IsDot), Mode=OneWay}">
+                <Ellipse.OpacityTransition>
+                    <ScalarTransition Duration="0:0:0.15" />
+                </Ellipse.OpacityTransition>
+            </Ellipse>
         </Grid>
     </Button>
 </UserControl>

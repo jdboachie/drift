@@ -260,8 +260,17 @@ public sealed class BrowserTab : INotifyPropertyChanged, IFolderTab
     /// </summary>
     public Uri? PendingUri { get; set; }
 
-    /// <summary>The address the tab is on, or will be on once it loads.</summary>
-    public string? Url => PendingUri?.ToString() ?? Source ?? LastUrl;
+    /// <summary>The address the tab is on, or will be on once it loads (a stand-in's, the page it stands for: TabHistory).</summary>
+    public string? Url => PendingUri?.ToString() ?? TabHistory.Real(Source) ?? LastUrl;
+
+    /// <summary>Its back and forward list as last read (TabHistory), for when it's closed, saved or unloaded.</summary>
+    public TabHistory? History { get; set; }
+
+    /// <summary>A list to build again as it loads (reopened, restored, duplicated or unloaded): with PendingUri.</summary>
+    public TabHistory? PendingHistory { get; set; }
+
+    /// <summary>While its list is being built again: what loads meanwhile is stand-ins, not pages you went to.</summary>
+    public bool RebuildingHistory { get; set; }
 
     // A view whose engine has died throws when asked where it is.
     private string? Source

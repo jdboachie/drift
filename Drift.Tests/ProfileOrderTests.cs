@@ -196,10 +196,47 @@ public class ProfileOrderTests
         Assert.False(ProfileOrder.Commits(moved: -150, speed: -900, width: 200, direction: -1, canGo: false));
 
     [Fact]
-    public void The_switcher_shows_icons_while_they_fit_and_dots_after()
+    public void The_switchers_icons_are_full_size_while_they_fit() =>
+        Assert.Equal(new ProfileOrder.SwitcherFit(ProfileOrder.IconWidth, Dots: false), ProfileOrder.Switcher(count: 4, room: 4 * ProfileOrder.IconWidth));
+
+    [Fact]
+    public void Then_they_share_the_room_down_to_half_their_size()
     {
-        Assert.False(ProfileOrder.Dots(count: 4, room: 4 * ProfileOrder.IconWidth));
-        Assert.True(ProfileOrder.Dots(count: 5, room: 4 * ProfileOrder.IconWidth));
+        Assert.Equal(new ProfileOrder.SwitcherFit(20, Dots: false), ProfileOrder.Switcher(count: 7, room: 140));
+        Assert.Equal(new ProfileOrder.SwitcherFit(14, Dots: false), ProfileOrder.Switcher(count: 10, room: 140));
+    }
+
+    [Fact]
+    public void Past_that_they_are_dots_sharing_the_room()
+    {
+        Assert.Equal(new ProfileOrder.SwitcherFit(12, Dots: true), ProfileOrder.Switcher(count: 11, room: 140));
+    }
+
+    [Fact]
+    public void Each_place_is_whole_pixels_so_rounding_never_pushes_the_last_one_out()
+    {
+        // 108px for 8: 13.5 each was drawn 14 each, 112px, and the last was cut off.
+        Assert.Equal(new ProfileOrder.SwitcherFit(13, Dots: true), ProfileOrder.Switcher(count: 8, room: 108));
+        // At 150%, whole device pixels: 108 DIPs is 162px, 20px each.
+        Assert.Equal(20 / 1.5, ProfileOrder.Switcher(count: 8, room: 108, scale: 1.5).Slot, 6);
+    }
+
+    [Fact]
+    public void A_dots_slot_is_never_too_thin_to_point_at() =>
+        Assert.Equal(new ProfileOrder.SwitcherFit(ProfileOrder.DotSlot, Dots: true), ProfileOrder.Switcher(count: 40, room: 140));
+
+    [Fact]
+    public void Before_the_sidebar_is_laid_out_the_icons_are_full_size() =>
+        Assert.Equal(new ProfileOrder.SwitcherFit(ProfileOrder.IconWidth, Dots: false), ProfileOrder.Switcher(count: 6, room: 0));
+
+    [Fact]
+    public void Among_dots_only_the_hovered_Profile_shows_its_icon_or_else_the_one_youre_on()
+    {
+        Assert.True(ProfileOrder.ShowsIcon(dots: true, isCurrent: true, isHovered: false, anyHovered: false));
+        Assert.False(ProfileOrder.ShowsIcon(dots: true, isCurrent: true, isHovered: false, anyHovered: true));
+        Assert.True(ProfileOrder.ShowsIcon(dots: true, isCurrent: false, isHovered: true, anyHovered: true));
+        Assert.False(ProfileOrder.ShowsIcon(dots: true, isCurrent: false, isHovered: false, anyHovered: false));
+        Assert.True(ProfileOrder.ShowsIcon(dots: false, isCurrent: false, isHovered: false, anyHovered: true));
     }
 }
 

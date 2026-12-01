@@ -9,24 +9,21 @@
     <Grid>
         <!-- What's cut back to the bar while it grows (its visual's clip, MediaControls.cs). -->
         <Grid x:Name="Body" x:FieldModifier="internal">
-        <!-- The card itself, which stretches up past its top as it springs open. -->
+        <!-- The card itself, which stretches up past its top as it springs open: the folders' and
+             splits' see-through card, open or not (the tabs it would cover are cut off above it). -->
         <Grid x:Name="Back" x:FieldModifier="internal">
-            <Border CornerRadius="8" Background="{ThemeResource DriftTileBrush}" />
-            <!-- Expanded, it's a solid card over the tabs. -->
-            <Border x:Name="Plate" x:FieldModifier="internal"
-                    CornerRadius="8"
-                    BorderThickness="1"
-                    BorderBrush="{ThemeResource DriftActiveBorderBrush}"
-                    Background="{ThemeResource DriftSelectedBrush}"
-                    Opacity="0" />
+            <Border Style="{StaticResource FolderCardStyle}" CornerRadius="10" BorderThickness="1" />
         </Grid>
-        <Grid Padding="4,0">
+        <!-- Even all round, by what's seen: the buttons sit 5 in from every edge (the 30-tall buttons in
+             the 40-tall bar have 5 above and below), which puts their icons about 12 in; the words and
+             the cover are 12 in, lined up with those icons. -->
+        <Grid Padding="5,0">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="40" />
             </Grid.RowDefinitions>
-            <Grid x:Name="Header" x:FieldModifier="internal" Margin="8,8,0,0" ColumnSpacing="2" Visibility="Collapsed" Opacity="0">
+            <Grid x:Name="Header" x:FieldModifier="internal" Margin="7,5,0,0" ColumnSpacing="2" Visibility="Collapsed" Opacity="0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -34,13 +31,13 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <!-- The album cover or the video's thumbnail, where the site gives one. -->
-                <Border x:Name="ArtFrame" x:FieldModifier="internal" Width="36" Height="36" Margin="0,0,8,0" CornerRadius="6"
+                <Border x:Name="ArtFrame" x:FieldModifier="internal" Width="36" Height="36" Margin="0,7,8,0" CornerRadius="6"
                         VerticalAlignment="Center" Background="{ThemeResource DriftTileBrush}" Visibility="Collapsed"
                         Tapped="{x:Bind Owner.MediaTitle_Tapped}">
                     <Image x:Name="Art" x:FieldModifier="internal" Stretch="UniformToFill" ImageFailed="{x:Bind Owner.MediaArt_ImageFailed}" />
                 </Border>
                 <!-- The title and site: click to go to the tab. -->
-                <StackPanel Grid.Column="1" Background="Transparent" Spacing="1" VerticalAlignment="Center" Tapped="{x:Bind Owner.MediaTitle_Tapped}">
+                <StackPanel Grid.Column="1" Margin="0,2,0,0" Background="Transparent" Spacing="1" VerticalAlignment="Center" Tapped="{x:Bind Owner.MediaTitle_Tapped}">
                     <Canvas x:Name="TitleBox" x:FieldModifier="internal" Height="18" SizeChanged="{x:Bind Owner.MediaTitleBox_SizeChanged}">
                         <StackPanel x:Name="TitleStrip" x:FieldModifier="internal" Orientation="Horizontal">
                             <TextBlock x:Name="Title" x:FieldModifier="internal" FontSize="13" FontWeight="SemiBold" />
@@ -51,18 +48,18 @@
                                Foreground="{ThemeResource DriftSecondaryTextBrush}" />
                 </StackPanel>
                 <Button x:Name="PipButton" x:FieldModifier="internal" Grid.Column="2" Click="{x:Bind Owner.MediaPip_Click}" Style="{StaticResource IconButtonStyle}"
-                        VerticalAlignment="Top" Margin="0,-4,0,0"
+                        VerticalAlignment="Top"
                         AutomationProperties.Name="Picture in picture" ToolTipService.ToolTip="Picture in picture">
                     <FontIcon Glyph="&#xE8A7;" FontSize="13" />
                 </Button>
                 <Button Grid.Column="3" Click="{x:Bind Owner.MediaClose_Click}" Style="{StaticResource IconButtonStyle}"
-                        VerticalAlignment="Top" Margin="0,-4,0,0"
+                        VerticalAlignment="Top"
                         AutomationProperties.Name="Stop and close" ToolTipService.ToolTip="Stop and close">
                     <FontIcon Glyph="&#xE711;" FontSize="12" />
                 </Button>
             </Grid>
             <!-- How far through it is: press or drag on the bar to seek. -->
-            <Grid x:Name="Progress" x:FieldModifier="internal" Grid.Row="1" Margin="8,8,8,0" ColumnSpacing="8" Visibility="Collapsed" Opacity="0">
+            <Grid x:Name="Progress" x:FieldModifier="internal" Grid.Row="1" Margin="7,8,7,0" ColumnSpacing="8" Visibility="Collapsed" Opacity="0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -84,36 +81,36 @@
                            Foreground="{ThemeResource DriftSecondaryTextBrush}" />
             </Grid>
             <Grid x:Name="ControlsRow" x:FieldModifier="internal" Grid.Row="2">
+                <!-- The first and last buttons at the padding's edge, the gaps between them shared evenly. -->
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Button x:Name="TabButton" x:FieldModifier="internal" Click="{x:Bind Owner.MediaTab_Click}" Style="{StaticResource IconButtonStyle}"
-                        HorizontalAlignment="Center">
+                <Button x:Name="TabButton" x:FieldModifier="internal" Click="{x:Bind Owner.MediaTab_Click}" Style="{StaticResource IconButtonStyle}">
                     <Grid>
                         <FontIcon x:Name="IconGlyph" x:FieldModifier="internal" Glyph="&#xE774;" FontSize="14" Opacity="0.6" />
                         <Image x:Name="Icon" x:FieldModifier="internal" Width="16" Height="16" />
                     </Grid>
                 </Button>
-                <Button x:Name="BackButton" x:FieldModifier="internal" Grid.Column="1" Click="{x:Bind Owner.MediaBack_Click}" Style="{StaticResource IconButtonStyle}"
-                        HorizontalAlignment="Center"
+                <Button x:Name="BackButton" x:FieldModifier="internal" Grid.Column="2" Click="{x:Bind Owner.MediaBack_Click}" Style="{StaticResource IconButtonStyle}"
                         AutomationProperties.Name="Skip back" ToolTipService.ToolTip="Skip back">
                     <FontIcon Glyph="&#xE892;" FontSize="12" />
                 </Button>
-                <Button x:Name="PlayButton" x:FieldModifier="internal" Grid.Column="2" Click="{x:Bind Owner.MediaPlay_Click}" Style="{StaticResource IconButtonStyle}"
-                        HorizontalAlignment="Center">
+                <Button x:Name="PlayButton" x:FieldModifier="internal" Grid.Column="4" Click="{x:Bind Owner.MediaPlay_Click}" Style="{StaticResource IconButtonStyle}">
                     <FontIcon x:Name="PlayGlyph" x:FieldModifier="internal" Glyph="&#xE769;" FontSize="14" />
                 </Button>
-                <Button x:Name="ForwardButton" x:FieldModifier="internal" Grid.Column="3" Click="{x:Bind Owner.MediaForward_Click}" Style="{StaticResource IconButtonStyle}"
-                        HorizontalAlignment="Center"
+                <Button x:Name="ForwardButton" x:FieldModifier="internal" Grid.Column="6" Click="{x:Bind Owner.MediaForward_Click}" Style="{StaticResource IconButtonStyle}"
                         AutomationProperties.Name="Skip forward" ToolTipService.ToolTip="Skip forward">
                     <FontIcon Glyph="&#xE893;" FontSize="12" />
                 </Button>
-                <Button x:Name="MuteButton" x:FieldModifier="internal" Grid.Column="4" Click="{x:Bind Owner.MediaMute_Click}" Style="{StaticResource IconButtonStyle}"
-                        HorizontalAlignment="Center">
+                <Button x:Name="MuteButton" x:FieldModifier="internal" Grid.Column="8" Click="{x:Bind Owner.MediaMute_Click}" Style="{StaticResource IconButtonStyle}">
                     <FontIcon x:Name="MuteGlyph" x:FieldModifier="internal" Glyph="&#xE767;" FontSize="14" />
                 </Button>
             </Grid>

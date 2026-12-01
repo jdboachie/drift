@@ -59,6 +59,8 @@ public sealed partial class MainWindow
     {
         Sidebar.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(Sidebar_ProfileButtons), handledEventsToo: true);
         Sidebar.SizeChanged += (_, _) => FitProfileSwitcher();
+        // Shown (a second Profile), its room is known once it's laid out.
+        ProfileSwitcher.SizeChanged += (_, _) => FitProfileSwitcher();
         // A Profile added, gone or moved: each sidebar in its place (ProfilePages.cs).
         Profiles.CollectionChanged += (_, _) =>
         {
@@ -71,8 +73,17 @@ public sealed partial class MainWindow
         viewport.Clip = viewport.Compositor.CreateInsetClip();
         ProfileViewport.SizeChanged += (_, e) =>
         {
-            // Narrower or wider mid-slide, the Profile it was going to is somewhere else now: it's there at once.
-            if (_profilesMoving && e.NewSize.Width != e.PreviousSize.Width) FinishPaging();
+            // Narrower or wider mid-slide, the Profile it was going to is somewhere else now: it's there at once. Once the
+            // layout's done, not in it: arriving brings its tab's page to the front, and from inside layout that ended
+            // Drift (AfterFrames).
+            if (_profilesMoving && e.NewSize.Width != e.PreviousSize.Width)
+            {
+                var turn = _pageTurn;
+                DispatcherQueue.TryEnqueue(() => Safely(() =>
+                {
+                    if (turn == _pageTurn) FinishPaging();
+                }));
+            }
             else PlaceProfilePages();
         };
         PlaceProfilePages();
@@ -94,9 +105,11 @@ public sealed partial class MainWindow
     /// <summary>In the sidebar now: a tab in the Profile on screen.</summary>
     private bool IsShown(BrowserTab tab) => ProfileOf(tab) == _profileShown;
 
+    /// <summary>The Profile a folder is in.</summary>
+    private Profile? ProfileOf(TabFolder folder) => Profiles.FirstOrDefault(s => s.Tree.AllFolders.Contains(folder));
+
     /// <summary>The folders a folder is among: its Profile's.</summary>
-    private FolderTree TreeOf(TabFolder folder) =>
-        Profiles.FirstOrDefault(s => s.Tree.AllFolders.Contains(folder))?.Tree ?? _folderTree;
+    private FolderTree TreeOf(TabFolder folder) => ProfileOf(folder)?.Tree ?? _folderTree;
 
     /// <summary>Works on another Profile's tabs for a moment, as if it were the one on screen; the sidebar doesn't change.</summary>
     private void InProfile(Profile profile, Action action)
@@ -202,7 +215,8 @@ public sealed partial class MainWindow
             PlaceProfilePages();
             ShowProfileHeader();
         }
-        var tab = show ?? (to.LastActive is { } last && TabsIn(to).Contains(last) ? last : null);
+        // The tab you were last on there, if it's still that Profile's; one now in another would take you on to that one.
+        var tab = show ?? (to.LastActive is { } last && ProfileOf(last) == to ? last : null);
         if (tab is not null) Activate(tab);
         else ShowNoTab();
         SaveSessionSoon();
@@ -393,15 +407,19 @@ public sealed partial class MainWindow
         element.StartAnimation(snap);
     }
 
-    /// <summary>Runs <paramref name="action"/> once this many more frames have been drawn.</summary>
-    private static void AfterFrames(int frames, Action action)
+    /// <summary>
+    /// Runs <paramref name="action"/> once this many more frames have been drawn: queued, never from the frame itself.
+    /// Bringing a tab to the front shows its page, whose window shows at once; inside the frame (Rendering) that put the
+    /// UI framework back into the frame it was drawing, and it ended Drift on the spot (a Profile swipe, 2026-12-01).
+    /// </summary>
+    private void AfterFrames(int frames, Action action)
     {
         EventHandler<object>? tick = null;
         tick = (_, _) =>
         {
             if (--frames > 0) return;
             CompositionTarget.Rendering -= tick;
-            action();
+            DispatcherQueue.TryEnqueue(() => Safely(action));
         };
         CompositionTarget.Rendering += tick;
     }
@@ -433,12 +451,33 @@ public sealed partial class MainWindow
         FitProfileSwitcher();
     }
 
-    /// <summary>Icons while they fit between the Library and +; dots past that.</summary>
+    /// <summary>
+    /// As Zen fits its Spaces: the icons between the Library and + share the room, shrinking to half their size; past
+    /// that, dots, with only the one under the pointer (or else the one you're on) showing its icon.
+    /// </summary>
     private void FitProfileSwitcher()
     {
-        var room = Sidebar.ActualWidth - Sidebar.Padding.Left - Sidebar.Padding.Right - ProfileSwitcher.Margin.Left - ProfileSwitcher.Margin.Right;
-        var dots = room > 0 && ProfileOrder.Dots(Profiles.Count, room);
-        foreach (var profile in Profiles) profile.IsDot = dots;
+        // The room it's laid out in, between the Library and +: worked out from the sidebar's width, it came out 4px more
+        // than it gets, and the last icon was cut off.
+        var room = Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetLayoutSlot(ProfileSwitcher).Width - ProfileSwitcher.Margin.Left - ProfileSwitcher.Margin.Right;
+        var fit = ProfileOrder.Switcher(Profiles.Count, room, ProfileSwitcher.XamlRoot?.RasterizationScale ?? 1);
+        if (_switcherHover is { } hovered && !Profiles.Contains(hovered)) _switcherHover = null;
+        foreach (var profile in Profiles)
+        {
+            profile.SwitcherSlot = fit.Slot;
+            profile.IsDot = !ProfileOrder.ShowsIcon(fit.Dots, profile.IsCurrent, profile == _switcherHover, _switcherHover is not null);
+        }
+    }
+
+    /// <summary>The Profile in the switcher under the pointer: among dots, it shows its icon.</summary>
+    private Profile? _switcherHover;
+
+    internal void ProfileIcon_Hover(Profile profile, bool over)
+    {
+        if (over) _switcherHover = profile;
+        else if (_switcherHover == profile) _switcherHover = null;
+        else return;
+        FitProfileSwitcher();
     }
 
     // ── Renaming, in its header ──
@@ -532,7 +571,8 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// Move to Profile: the tab goes to the top of that Profile's tabs (pinned, among its pinned tabs), its page as it
-    /// was, starting again in that Profile's data. Out of a folder, it's pinned there. This one carries on without it.
+    /// was, starting again in that Profile's data. Out of a folder, it's pinned there. The tab you're on takes you with
+    /// it, paging to that Profile with it in front; another goes on its own, with a toast to follow it.
     /// </summary>
     private void MoveTabToProfile(BrowserTab tab, Profile to)
     {
@@ -548,13 +588,13 @@ public sealed partial class MainWindow
         _recentTabs.Remove(tab);
         if (wasActive)
         {
-            to.LastActive = tab;
-            tab.View.Visibility = Visibility.Collapsed;
-            _shownPages.Remove(tab);
-            _active = null;
-            var next = _recentTabs.FirstOrDefault(t => !t.IsUnloaded && IsShown(t)) ?? ShownTabs.FirstOrDefault();
-            if (next is not null) Activate(next);
-            else UpdateChrome();
+            // Coming back here finds the tab you'd been on before it, not one that's gone.
+            _profile.LastActive = _recentTabs.FirstOrDefault(t => !t.IsUnloaded && IsShown(t)) ?? ShownTabs.FirstOrDefault();
+            // Its page stays in front while the sidebars page across, starting again in that Profile's data.
+            InProfile(to, () => MoveToEngine(tab, to.Engine));
+            GoToProfile(to, tab);
+            SaveSessionSoon();
+            return;
         }
         // Its page starts again in that Profile's data (ProfileData.cs).
         InProfile(to, () => MoveToEngine(tab, to.Engine));
@@ -754,11 +794,37 @@ public sealed partial class MainWindow
         ProfileCreation.NameBox.Focus(FocusState.Programmatic);
     }
 
-    private void HideProfileCreation()
+    private void HideProfileCreation(bool refocus = true)
     {
+        var focused = IsFocusIn(ProfileCreation);
         ProfileCreation.Visibility = Visibility.Collapsed;
         foreach (var element in _hiddenForCreation) element.Visibility = Visibility.Visible;
         _hiddenForCreation.Clear();
+        if (focused && refocus) FocusFront();
+    }
+
+    /// <summary>
+    /// Focus to the page in front, or with none (a new Profile) to its sidebar's New Tab, without an outline. For focus in
+    /// something that's going: left to itself it falls to the next control, the page options (⋯) up top, outlined after a
+    /// key. An empty tab list can't take it.
+    /// </summary>
+    private void FocusFront()
+    {
+        if (_active is not null)
+        {
+            _active.View.Focus(FocusState.Programmatic);
+            return;
+        }
+        // A new Profile's sidebar is only just made: focused once it's in the window.
+        var newTab = CurrentPage.NewTabButton;
+        if (newTab.IsLoaded) newTab.Focus(FocusState.Pointer);
+        else newTab.Loaded += FocusOnceLoaded;
+
+        void FocusOnceLoaded(object sender, RoutedEventArgs e)
+        {
+            newTab.Loaded -= FocusOnceLoaded;
+            newTab.Focus(FocusState.Pointer);
+        }
     }
 
     private void ShowNewProfileIcon()
@@ -786,16 +852,21 @@ public sealed partial class MainWindow
 
     internal void ProfileCreationName_KeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == VirtualKey.Enter && ProfileCreation.CreateButton.IsEnabled)
-        {
-            e.Handled = true;
-            CreateProfile();
-        }
-        else if (e.Key == VirtualKey.Escape)
-        {
-            e.Handled = true;
-            HideProfileCreation();
-        }
+        if (e.Key != VirtualKey.Enter || !ProfileCreation.CreateButton.IsEnabled) return;
+        e.Handled = true;
+        CreateProfile();
+    }
+
+    /// <summary>
+    /// Esc cancels from anywhere in it: the name, its icon, Create or Cancel. On the way down, as the command bar's: the
+    /// name box keeps Esc to itself, so its KeyDown never sees it. The icon picker is a flyout, out of this, so Esc
+    /// there closes only the picker.
+    /// </summary>
+    internal void ProfileCreation_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Escape) return;
+        e.Handled = true;
+        HideProfileCreation();
     }
 
     internal void ProfileCreationCreate_Click(object sender, RoutedEventArgs e) => CreateProfile();
@@ -808,8 +879,11 @@ public sealed partial class MainWindow
         if (!ProfileCreation.CreateButton.IsEnabled || ProfileIds.CleanName(ProfileCreation.NameBox.Text) is not { } name) return;
         var profile = new Profile { Name = name, Icon = _newProfileIcon, Engine = NewEngineProfile() };
         AddProfile(profile, ProfileOrder.NewIndex(Profiles.IndexOf(_profileShown), Profiles.Count));
-        HideProfileCreation();
+        // Focused once there: the page left behind goes too.
+        var focused = IsFocusIn(ProfileCreation);
+        HideProfileCreation(refocus: false);
         ShowProfile(profile);
+        if (focused) FocusFront();
         SaveSessionSoon();
     }
 }

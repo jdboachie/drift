@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Composition;
@@ -26,7 +27,20 @@ internal static class Spring
 
     private static readonly UISettings Settings = new();
 
-    private sealed record Run(CompositionAnimation Animation, Vector3 Target, DispatcherQueueTimer RestTimer);
+    private sealed record Run(CompositionAnimation Animation, Vector3 Target, DispatcherQueueTimer RestTimer,
+        Vector3 Start, Vector3 Velocity, double Duration, double Bounce, TimeSpan Delay, long StartedAt)
+    {
+        /// <summary>Where its spring has got to by now, and how fast it's going (SpringMotion.At, axis by axis).</summary>
+        public (Vector3 At, Vector3 Velocity) Now()
+        {
+            var seconds = (Stopwatch.GetElapsedTime(StartedAt) - Delay).TotalSeconds;
+            var off = Start - Target;
+            var (x, vx) = SpringMotion.At(off.X, Velocity.X, seconds, Duration, Bounce);
+            var (y, vy) = SpringMotion.At(off.Y, Velocity.Y, seconds, Duration, Bounce);
+            var (z, vz) = SpringMotion.At(off.Z, Velocity.Z, seconds, Duration, Bounce);
+            return (Target + new Vector3((float)x, (float)y, (float)z), new Vector3((float)vx, (float)vy, (float)vz));
+        }
+    }
 
     // The spring last started per element and property: so Jump can stop it, the next spring knows
     // where this one was heading, and the rest timer knows whether it's still the current one.
@@ -54,18 +68,26 @@ internal static class Spring
         // mustn't be asked to: a spring started on an element with no visual crashed it (an access
         // violation in dwmcorei, sampling the start value of an element that wasn't there).
         var running = Running.GetOrCreateValue(element);
-        var midFlight = running.ContainsKey(property);
-        // A spring with no start value has the compositor sample the element's, and on an element it
-        // isn't drawing that crashed it too (dwmcorei, CNaturalAnimation::SampleInitialValue..., after
-        // the sidebar's edge was let go: its grip's parts sit at opacity 0). So: never sample unless it's
-        // mid-flight, when only the compositor knows where it's got to; and then not if it can't be seen.
-        if (!Settings.AnimationsEnabled || !OnScreen(element) || (from is null && midFlight && !Seen(element)))
+        if (!Settings.AnimationsEnabled || !OnScreen(element))
         {
             Jump(element, property, value);
             return;
         }
-        if (from is null && !midFlight) from = property == "Scale" ? element.Scale : element.Translation;
-        if (from is not null) Jump(element, property, value);
+        // The compositor is always told where to start. Left to sample the element's value itself, it crashed whenever
+        // the element wasn't being drawn as it did (dwmcorei, CNaturalAnimation::SampleInitialValueAndFinalValueIfNecessary):
+        // after the sidebar's edge was let go (its grip's parts sit at opacity 0), and on a tab dropped onto a group's
+        // header (2026-11-27). Mid-flight, where it's got to and how fast it's going come from its spring's own physics.
+        if (from is null)
+        {
+            if (running.TryGetValue(property, out var flying))
+            {
+                var (at, speed) = flying.Now();
+                from = at;
+                velocity ??= speed;
+            }
+            else from = property == "Scale" ? element.Scale : element.Translation;
+        }
+        Jump(element, property, value);
 
         var spring = CompositionTarget.GetCompositorForCurrentThread().CreateSpringVector3Animation();
         spring.Target = property;
@@ -74,21 +96,13 @@ internal static class Spring
         // The compositor's Period is 1/ω, not a whole oscillation (2π/ω): a Period of 0.3s took over
         // 1.5s to settle. So a perceptual duration d becomes d / 2π.
         spring.Period = TimeSpan.FromSeconds(duration / (2 * Math.PI));
-        if (from is { } start)
-        {
-            spring.InitialValue = start;
-            // Show the start value during any delay, rather than the end value.
-            spring.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
-            if (velocity is { } speed) spring.InitialVelocity = speed;
-            else if (kick > 0) spring.InitialVelocity = (value - start) * (float)(kick * 2 * Math.PI / duration);
-        }
+        var start = from.Value;
+        spring.InitialValue = start;
+        // Show the start value during any delay, rather than the end value.
+        spring.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
+        var leaving = velocity ?? (kick > 0 ? (value - start) * (float)(kick * 2 * Math.PI / duration) : Vector3.Zero);
+        spring.InitialVelocity = leaving;
         if (delay > TimeSpan.Zero) spring.DelayTime = delay;
-
-        // Where it's coming from: the given start, where a running spring was heading, or the value at rest.
-        var origin = from
-            ?? (running.TryGetValue(property, out var heading) ? heading.Target
-                : property == "Scale" ? element.Scale : element.Translation);
-        if (running.TryGetValue(property, out var previous)) previous.RestTimer.Stop();
 
         // A spring's last stretch is an exponential crawl: a few pixels over a few hundred
         // milliseconds, with the edges (and web content) between pixels and resampled soft the
@@ -96,8 +110,8 @@ internal static class Spring
         // jumps to its exact end, where everything lands on whole pixels and draws crisp.
         var rest = DispatcherQueue.GetForCurrentThread().CreateTimer();
         rest.IsRepeating = false;
-        // A kicked spring swings further, so its tail lasts a little longer.
-        rest.Interval = delay + RestTime(duration, bounce, Travel(element, property, origin, value) * (1 + kick));
+        // A spring leaving at speed swings further, so its tail lasts longer.
+        rest.Interval = delay + RestTime(duration, bounce, Travel(element, property, start, value), Travel(element, property, Vector3.Zero, leaving));
         Run run = null!;
         rest.Tick += (timer, _) =>
         {
@@ -105,12 +119,26 @@ internal static class Spring
             if (Running.TryGetValue(element, out var current) && current.TryGetValue(property, out var now) && now == run)
                 Jump(element, property, value);
         };
-        run = new Run(spring, value, rest);
+        run = new Run(spring, value, rest, start, leaving, duration, bounce, delay, Stopwatch.GetTimestamp());
 
         // Starting it replaces any spring already running on the property, from wherever that one got to.
         element.StartAnimation(spring);
         running[property] = run;
         rest.Start();
+    }
+
+    /// <summary>
+    /// A window's closing: the rest timers of its springs (and of any spring whose element is out of every window) stop.
+    /// One firing as the window went set Translation on an element already torn down, and crashed (2026-11-27).
+    /// </summary>
+    public static void StopIn(XamlRoot root)
+    {
+        foreach (var (element, runs) in Running)
+        {
+            if (element.XamlRoot is { } at && at != root) continue;
+            foreach (var run in runs.Values) run.RestTimer.Stop();
+            runs.Clear();
+        }
     }
 
     /// <summary>In the window and not collapsed, nor inside anything collapsed: something the compositor is drawing.</summary>
@@ -119,14 +147,6 @@ internal static class Spring
         if (element.XamlRoot is null) return false;
         for (DependencyObject? e = element; e is not null; e = VisualTreeHelper.GetParent(e))
             if (e is UIElement { Visibility: Visibility.Collapsed }) return false;
-        return true;
-    }
-
-    /// <summary>Drawn with something to see: neither it nor anything it's in is fully transparent.</summary>
-    private static bool Seen(UIElement element)
-    {
-        for (DependencyObject? e = element; e is not null; e = VisualTreeHelper.GetParent(e))
-            if (e is UIElement { Opacity: <= 0 }) return false;
         return true;
     }
 
@@ -175,21 +195,24 @@ internal static class Spring
     }
 
     /// <summary>
-    /// When less than RestPixels of motion is left, from the spring's decay: for a spring starting
-    /// at rest, the distance still to go never exceeds e^(−ζωt)/√(1−ζ²) of the travel
-    /// (critically damped: (1 + ωt)e^(−ωt)).
+    /// When less than RestPixels of motion is left, from the spring's decay, leaving <paramref name="travel"/> pixels
+    /// from its end at <paramref name="speed"/> pixels a second: the distance still to go never exceeds
+    /// e^(−ζωt)·√(A² + B²), with A the travel and B = (speed + ζω·travel)/ω′ at the worst
+    /// (critically damped: (travel + (speed + ω·travel)·t)·e^(−ωt)).
     /// </summary>
-    private static TimeSpan RestTime(double duration, double bounce, double travel)
+    private static TimeSpan RestTime(double duration, double bounce, double travel, double speed)
     {
-        if (travel <= RestPixels) return TimeSpan.Zero;
+        if (travel <= RestPixels && speed <= RestPixels) return TimeSpan.Zero;
         var zeta = 1 - bounce;
         var omega = 2 * Math.PI / duration;
+        var swing = omega * Math.Sqrt(Math.Max(0, 1 - zeta * zeta));
+        var reach = zeta < 1 ? Math.Sqrt(travel * travel + Math.Pow((speed + zeta * omega * travel) / swing, 2)) : 0;
         for (var t = 0.0; t < 3; t += 0.005)
         {
             var left = zeta < 1
-                ? Math.Exp(-zeta * omega * t) / Math.Sqrt(1 - zeta * zeta)
-                : (1 + omega * t) * Math.Exp(-omega * t);
-            if (left * travel < RestPixels) return TimeSpan.FromSeconds(t);
+                ? Math.Exp(-zeta * omega * t) * reach
+                : (travel + (speed + omega * travel) * t) * Math.Exp(-omega * t);
+            if (left < RestPixels) return TimeSpan.FromSeconds(t);
         }
         return TimeSpan.FromSeconds(3);
     }

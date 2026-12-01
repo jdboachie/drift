@@ -54,7 +54,15 @@ public class AutoPipTests
     public void A_window_closed_with_its_video_playing_on_was_back_to_tab()
     {
         // The window's Close pauses the video (measured in WebView2); Back to tab leaves it playing.
-        Assert.True(AutoPip.WentBackToTab(stillPlaying: true));
-        Assert.False(AutoPip.WentBackToTab(stillPlaying: false));
+        Assert.True(AutoPip.WentBackToTab(stillPlaying: true, takenByAnother: false));
+        Assert.False(AutoPip.WentBackToTab(stillPlaying: false, takenByAnother: false));
+    }
+
+    [Fact]
+    public void A_video_pushed_out_by_another_tabs_was_not_back_to_tab()
+    {
+        // There's one floating window: another tab's video floating takes it, and this one leaves it
+        // still playing. Taken for Back to tab, the two tabs pulled you back and forth between them.
+        Assert.False(AutoPip.WentBackToTab(stillPlaying: true, takenByAnother: true));
     }
 }

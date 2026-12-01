@@ -283,7 +283,7 @@ public sealed partial class MainWindow
         {
             if (!Uri.TryCreate(entry.Url, UriKind.Absolute, out var uri)) continue;
             await CreateTabAsync(uri, TabPlace.Regular, activate: false, deferLoad: true, title: entry.Title,
-                index: entry.Index, name: entry.Name, icon: entry.Icon);
+                index: entry.Index, name: entry.Name, icon: entry.Icon, history: entry.History);
         }
     }
 
@@ -332,7 +332,9 @@ public sealed partial class MainWindow
     {
         if (LinkOf(tab) is not { } url || !Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
         var index = RowOf(tab) is { } row ? Tabs.IndexOf(row) + 1 : 0;
-        await CreateTabAsync(uri, TabPlace.Regular, activate: true, title: tab.PageTitle, index: index, name: tab.Name, icon: tab.Icon);
+        // With its back and forward, as Chrome's Duplicate has.
+        await CreateTabAsync(uri, TabPlace.Regular, activate: true, title: tab.PageTitle, index: index, name: tab.Name, icon: tab.Icon,
+            history: tab.History);
     }
 
     /// <summary>All its pages again, as a new split beneath it, with the same widths.</summary>

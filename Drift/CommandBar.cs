@@ -112,6 +112,8 @@ public sealed partial class MainWindow
         }
 
         if (!wasOpen) _clipboardItem = null;
+        // Over a page in full screen it couldn't be seen: the page leaves full screen, as Chrome's does for Ctrl+T.
+        LeavePageFullScreen(askPage: true);
         LeaveAskMode(restoreQuestion: false);
         LeaveSiteSearch();
         _commandFolder = null;

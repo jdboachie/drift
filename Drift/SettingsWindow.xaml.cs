@@ -942,29 +942,10 @@ public sealed partial class SettingsWindow : Window
     {
         var (button, row, reset) = _rows[action.Id];
         var shortcut = Settings.ShortcutFor(action);
-        button.Content = Keycaps(shortcut.Parts());
+        button.Content = new Keycaps(shortcut.Parts());
         reset.Visibility = shortcut == action.Default ? Visibility.Collapsed : Visibility.Visible;
         row.Description = message;
         ResetAllButton.IsEnabled = Settings.Actions.Any(a => Settings.ShortcutFor(a) != a.Default);
-    }
-
-    private static StackPanel Keycaps(IEnumerable<string> keys)
-    {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        foreach (var key in keys)
-        {
-            panel.Children.Add(new Border
-            {
-                MinWidth = 24,
-                Padding = new Thickness(6, 1, 6, 2),
-                CornerRadius = new CornerRadius(4),
-                BorderThickness = new Thickness(1),
-                BorderBrush = (Brush)Application.Current.Resources["ControlStrokeColorDefaultBrush"],
-                Background = (Brush)Application.Current.Resources["ControlFillColorSecondaryBrush"],
-                Child = new TextBlock { Text = key, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center },
-            });
-        }
-        return panel;
     }
 
     private void StartRecording(ShortcutAction action)
@@ -1012,7 +993,7 @@ public sealed partial class SettingsWindow : Window
             if (ctrl) held.Add("Ctrl");
             if (alt) held.Add("Alt");
             if (shift) held.Add("Shift");
-            button.Content = held.Count == 0 ? new TextBlock { Text = "Press keys…", FontSize = 12 } : Keycaps(held.Append("…"));
+            button.Content = held.Count == 0 ? new TextBlock { Text = "Press keys…", FontSize = 12 } : new Keycaps(held.Append("…"));
             return;
         }
 

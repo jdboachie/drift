@@ -144,12 +144,17 @@
                 <!-- The page's card (PageCardView), and in it the page's view, or what shows when there's none. -->
                 <local:PageCardView x:Name="MainCard">
                     <Grid>
+                        <!-- No tab in front: what you can do, with its keys (Views/EmptyPageView.xaml). -->
+                        <local:EmptyPageView x:Name="EmptyHints" Visibility="Collapsed" />
+                        <!-- The web engine didn't start (ShowStartupError). -->
                         <TextBlock x:Name="EmptyText"
-                                   Text="Press Ctrl+T to open a tab"
+                                   MaxWidth="420"
+                                   Margin="24"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"
                                    TextWrapping="Wrap"
-                                   Opacity="0.6" />
+                                   Foreground="{ThemeResource DriftSecondaryTextBrush}"
+                                   Visibility="Collapsed" />
                         <Grid x:Name="WebHost" />
                         <!-- A page whose process died or hung (Views/CrashCardView.xaml). -->
                         <local:CrashCardView x:Name="CrashPanel"
@@ -724,5 +729,11 @@
              middle of the window while Ctrl is held. -->
         <local:SwitcherView x:Name="SwitcherLayer"
                             Grid.ColumnSpan="2" />
+
+        <!-- A page in full screen (FullScreen.cs): its view, moved here over everything, fills the screen. -->
+        <Grid x:Name="FullScreenHost"
+              Grid.ColumnSpan="2"
+              Background="Black"
+              Visibility="Collapsed" />
     </Grid>
 </Window>

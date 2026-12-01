@@ -58,11 +58,16 @@ internal static class Extensions
     /// <summary>Another of your profiles: Settings' passwords and forms, and ad blocking if it's on.</summary>
     public static async void AttachOther(CoreWebView2Profile profile)
     {
-        if (Others.Any(p => p.ProfilePath == profile.ProfilePath)) return;
-        Others.Add(profile);
-        ApplyPreferences(profile);
+        // All of it caught: an exception out of an async void is thrown again on the UI thread's queue, and takes Drift
+        // down (2026-11-27, twice: a profile object gone stale, asked its path).
         try
         {
+            // One whose pages have all closed answers nothing ("not in the correct state"): gone, so the next object
+            // for its profile is taken in instead.
+            Others.RemoveAll(p => PathOf(p) is null);
+            if (PathOf(profile) is not { } path || Others.Any(p => PathOf(p) == path)) return;
+            Others.Add(profile);
+            ApplyPreferences(profile);
             await SyncAdBlockAsync(profile);
         }
         catch
@@ -72,7 +77,21 @@ internal static class Extensions
     }
 
     /// <summary>A profile being deleted (Settings › Profiles): nothing more is applied to it.</summary>
-    public static void DetachOther(CoreWebView2Profile profile) => Others.RemoveAll(p => p.ProfilePath == profile.ProfilePath);
+    public static void DetachOther(CoreWebView2Profile profile)
+    {
+        var path = PathOf(profile);
+        Others.RemoveAll(p => PathOf(p) is not { } at || at == path);
+    }
+
+    /// <summary>
+    /// Where a profile keeps its data, or null for a profile object gone stale: once every page that had it has closed,
+    /// asking it anything throws ("The group or resource is not in the correct state", 0x8007139F).
+    /// </summary>
+    internal static string? PathOf(CoreWebView2Profile profile)
+    {
+        try { return profile.ProfilePath; }
+        catch { return null; }
+    }
 
     /// <summary>Saving passwords and filling forms, as Settings says.</summary>
     public static void ApplyPreferences()
