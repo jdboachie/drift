@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The sidebar's top row: the menu and the sidebar toggle on the left, back, forward and reload on the right; the empty middle drags the window. -->
+<!-- The sidebar's top row: the menu and the sidebar toggle on the left, back, forward and reload on the right; the empty middle drags the window.
+     Above the page (PageBars.cs) it keeps the menu, and the account (Account.cs) takes the right end. -->
 <UserControl
     x:Class="Drift.ToolbarView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -15,22 +16,43 @@
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <Button x:Name="MenuButton" x:FieldModifier="internal" Style="{StaticResource IconButtonStyle}"
                 AutomationProperties.Name="Menu" ToolTipService.ToolTip="Menu">
             <FontIcon Glyph="&#xE712;" FontSize="14" />
             <Button.Flyout>
                 <MenuFlyout Placement="BottomEdgeAlignedLeft" Opening="{x:Bind Owner.Menu_Opening}" Opened="{x:Bind Owner.SidebarMenu_Opened}" Closed="{x:Bind Owner.SidebarMenu_Closed}">
-                    <MenuFlyoutItem x:Name="NewTabMenuItem" x:FieldModifier="internal" Text="New tab" Click="{x:Bind Owner.NewTab_Click}" />
-                    <MenuFlyoutItem x:Name="NewFolderMenuItem" x:FieldModifier="internal" Text="New tab group" Click="{x:Bind Owner.NewFolder_Click}" />
-                    <MenuFlyoutItem x:Name="NewPullsFolderMenuItem" x:FieldModifier="internal" Text="New pull requests folder" Click="{x:Bind Owner.NewPullsFolder_Click}" />
-                    <MenuFlyoutItem x:Name="ReopenMenuItem" x:FieldModifier="internal" Text="Reopen closed tab" Click="{x:Bind Owner.Reopen_Click}" />
-                    <MenuFlyoutItem x:Name="PrivateMenuItem" x:FieldModifier="internal" Text="New private window" Click="{x:Bind Owner.PrivateWindow_Click}" />
+                    <!-- Each with its icon, as Dia's menu has them (DESIGN.md › Surfaces). -->
+                    <MenuFlyoutItem x:Name="NewTabMenuItem" x:FieldModifier="internal" Text="New tab" Click="{x:Bind Owner.NewTab_Click}">
+                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE710;" /></MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem x:Name="PrivateMenuItem" x:FieldModifier="internal" Text="New private window" Click="{x:Bind Owner.PrivateWindow_Click}">
+                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE727;" /></MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem x:Name="NewFolderMenuItem" x:FieldModifier="internal" Text="New tab group" Click="{x:Bind Owner.NewFolder_Click}">
+                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8B7;" /></MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem x:Name="NewPullsFolderMenuItem" x:FieldModifier="internal" Text="New pull requests folder" Click="{x:Bind Owner.NewPullsFolder_Click}">
+                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8F4;" /></MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem x:Name="ReopenMenuItem" x:FieldModifier="internal" Text="Reopen closed tab" Click="{x:Bind Owner.Reopen_Click}">
+                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7A7;" /></MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
                     <MenuFlyoutSeparator />
-                    <MenuFlyoutItem x:Name="DownloadsMenuItem" x:FieldModifier="internal" Text="Downloads" Click="{x:Bind Owner.Downloads_Click}" />
-                    <MenuFlyoutItem x:Name="HistoryMenuItem" x:FieldModifier="internal" Text="History" Click="{x:Bind Owner.History_Click}" />
-                    <MenuFlyoutItem x:Name="SidebarMenuItem" x:FieldModifier="internal" Text="Hide sidebar" Click="{x:Bind Owner.ToggleSidebar_Click}" />
-                    <MenuFlyoutItem x:Name="SettingsMenuItem" x:FieldModifier="internal" Text="Settings" Click="{x:Bind Owner.Settings_Click}" />
+                    <MenuFlyoutItem x:Name="HistoryMenuItem" x:FieldModifier="internal" Text="History" Click="{x:Bind Owner.History_Click}">
+                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE81C;" /></MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem x:Name="DownloadsMenuItem" x:FieldModifier="internal" Text="Downloads" Click="{x:Bind Owner.Downloads_Click}">
+                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE896;" /></MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem x:Name="SidebarMenuItem" x:FieldModifier="internal" Text="Hide sidebar" Click="{x:Bind Owner.ToggleSidebar_Click}">
+                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE90C;" /></MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem x:Name="SettingsMenuItem" x:FieldModifier="internal" Text="Settings" Click="{x:Bind Owner.Settings_Click}">
+                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE713;" /></MenuFlyoutItem.Icon>
+                    </MenuFlyoutItem>
                 </MenuFlyout>
             </Button.Flyout>
         </Button>
@@ -53,6 +75,18 @@
         <Button x:Name="ReloadButton" x:FieldModifier="internal" Grid.Column="5" Style="{StaticResource IconButtonStyle}"
                 Click="{x:Bind Owner.Reload_Click}" AutomationProperties.Name="Reload" ToolTipService.ToolTip="Reload">
             <FontIcon x:Name="ReloadGlyph" x:FieldModifier="internal" Glyph="&#xE72C;" FontSize="14" />
+        </Button>
+        <!-- The Profile's Microsoft account, as Dia's avatar (Account.cs): Windows' picture, no one's, or an outline when
+             it isn't signed in. It opens Settings › Account. -->
+        <Button x:Name="AccountButton" x:FieldModifier="internal" Grid.Column="6" Style="{StaticResource IconButtonStyle}"
+                Visibility="Collapsed" Click="{x:Bind Owner.Account_Click}" AutomationProperties.Name="Account">
+            <Grid Width="24" Height="24">
+                <PersonPicture x:Name="AccountPicture" x:FieldModifier="internal" Width="24" Height="24" />
+                <Grid x:Name="AccountSignedOut" x:FieldModifier="internal" Visibility="Collapsed">
+                    <Ellipse Width="22" Height="22" Stroke="{ThemeResource DriftIconBrush}" StrokeThickness="1" />
+                    <FontIcon Glyph="&#xE77B;" FontSize="12" />
+                </Grid>
+            </Grid>
         </Button>
     </Grid>
 </UserControl>

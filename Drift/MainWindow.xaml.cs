@@ -598,8 +598,9 @@ public sealed partial class MainWindow : Window
             StartMail();
             StartOutlook();
             StartLiveFolders();
-            // Settings › Accounts shows the Windows account straight away when it's opened.
+            // Settings › Accounts shows the Windows account straight away when it's opened, and so does the account button.
             _ = WindowsAccount.PreloadAsync();
+            ShowAccount();
             // Started to open a link: that's what's in front, not the start page.
             if (_launchUris.Count > 0)
             {
@@ -3423,6 +3424,8 @@ public sealed partial class MainWindow : Window
         CoreWebView2PermissionKind.LocalFonts => "Fonts",
         CoreWebView2PermissionKind.MidiSystemExclusiveMessages => "MIDI devices",
         CoreWebView2PermissionKind.WindowManagement => "Window management",
+        // What it has stored kept when the disk runs low; Chromium gives it to sites you use a lot, without asking.
+        CoreWebView2PermissionKind.PersistentStorage => "Persistent storage",
         _ => kind.ToString(),
     };
 
@@ -3462,7 +3465,11 @@ public sealed partial class MainWindow : Window
         var here = settings
             .Where(s => string.Equals(s.PermissionOrigin.TrimEnd('/'), origin, StringComparison.OrdinalIgnoreCase))
             .ToDictionary(s => s.PermissionKind, s => s.PermissionState);
-        var kinds = MainPermissions.Select(p => p.Kind).Concat(here.Keys.Where(k => MainPermissions.All(p => p.Kind != k)));
+        // Others the site has been given or refused, if Drift knows what they are: a newer WebView2 runtime can report
+        // kinds its SDK has no name for, which showed as a bare number ("waht is that 13 with the settings icon",
+        // 2026-12-07: persistent storage, named once the SDK was).
+        var kinds = MainPermissions.Select(p => p.Kind).Concat(here.Keys.Where(k =>
+            Enum.IsDefined(k) && k != CoreWebView2PermissionKind.UnknownPermission && MainPermissions.All(p => p.Kind != k)));
         foreach (var kind in kinds)
             AddressBar.SitePermissionList.Children.Add(PermissionRow(core.Profile, origin, kind, here.TryGetValue(kind, out var state) ? state : CoreWebView2PermissionState.Default));
     }
@@ -3473,6 +3480,7 @@ public sealed partial class MainWindow : Window
         CoreWebView2PermissionKind.Microphone => "\uE720",
         CoreWebView2PermissionKind.Geolocation => "\uE707",
         CoreWebView2PermissionKind.Notifications => "\uEA8F",
+        CoreWebView2PermissionKind.PersistentStorage => "\uEDA2",
         _ => "\uE713",
     };
 

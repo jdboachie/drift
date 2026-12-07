@@ -125,6 +125,7 @@ public sealed partial class MainWindow
         foreach (var item in new MenuFlyoutItemBase[] { ProfileMenuSeparator, ProfileRenameItem, ProfileIconItem, ProfileHeaderItem })
             item.Visibility = Ui.Shown(!_private);
         ProfileHeaderItem.Text = Settings.Current.ShowProfileHeader ? "Hide Profile header" : "Show Profile header";
+        ProfileHeaderIcon.Glyph = Settings.Current.ShowProfileHeader ? "\uED1A" : "\uE890";
         ProfileDeleteSeparator.Visibility = ProfileDeleteItem.Visibility = Ui.Shown(!_private && ProfileIds.CanDelete(_profileShown.Engine.Id));
     }
 

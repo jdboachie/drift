@@ -56,6 +56,15 @@ public static class MicrosoftSites
         "https://myaccount.microsoft.com", "https://account.microsoft.com",
     ];
 
+    /// <summary>
+    /// A sign-in page's cookie that holds a sign-in (not one it sets for any visit): work and school accounts'
+    /// ESTSAUTH and ESTSAUTHPERSISTENT on login.microsoftonline.com (Microsoft Entra's documented session cookies),
+    /// personal accounts' on login.live.com.
+    /// </summary>
+    public static bool IsSignInCookie(string name) =>
+        name.StartsWith("ESTSAUTH", StringComparison.Ordinal)
+        || name is "__Host-MSAAUTH" or "MSPAuth" or "WLSSC";
+
     /// <summary>Microsoft's sign-in page showing your accounts to choose from, rather than signing in as Windows' one.</summary>
     public static readonly Uri AccountPicker = new("https://outlook.office.com/mail/?prompt=select_account");
 

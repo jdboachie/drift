@@ -413,19 +413,32 @@
                 <!-- Right-click below the tabs: what the + button offers (ToolbarMenus.cs). Rows have menus of their own. -->
                 <Grid.ContextFlyout>
                     <MenuFlyout Opening="SidebarProfileMenu_Opening" Opened="SidebarMenu_Opened" Closed="SidebarProfileMenu_Closed">
-                        <MenuFlyoutItem x:Name="ProfileNewTabItem" Text="New tab" Click="NewTab_Click" />
-                        <MenuFlyoutItem x:Name="ProfileNewFolderItem" Text="New tab group" Click="NewFolder_Click" />
+                        <MenuFlyoutItem x:Name="ProfileNewTabItem" Text="New tab" Click="NewTab_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE710;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="ProfileNewFolderItem" Text="New tab group" Click="NewFolder_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8B7;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
                         <MenuFlyoutSubItem x:Name="ProfileLiveFolderItem" Text="New live folder">
+                            <MenuFlyoutSubItem.Icon><FontIcon Glyph="&#xE8F4;" /></MenuFlyoutSubItem.Icon>
                             <MenuFlyoutItem x:Name="ProfileGitHubItem" Text="GitHub pull requests" Click="NewPullsFolder_Click" />
                         </MenuFlyoutSubItem>
                         <!-- The Profile's own, as Arc's Space's (Profiles.cs). -->
                         <MenuFlyoutSeparator x:Name="ProfileMenuSeparator" />
-                        <MenuFlyoutItem x:Name="ProfileRenameItem" Text="Rename Profile" Click="ProfileRename_Click" />
-                        <MenuFlyoutItem x:Name="ProfileIconItem" Text="Change Profile icon…" Click="ProfileChangeIcon_Click" />
+                        <MenuFlyoutItem x:Name="ProfileRenameItem" Text="Rename Profile" Click="ProfileRename_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8AC;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="ProfileIconItem" Text="Change Profile icon…" Click="ProfileChangeIcon_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE790;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
                         <!-- The Profiles, the Profile's checked, then New Profile… (ProfileData.cs). -->
-                        <MenuFlyoutItem x:Name="ProfileHeaderItem" Text="Hide Profile header" Click="ProfileHeaderToggle_Click" />
+                        <MenuFlyoutItem x:Name="ProfileHeaderItem" Text="Hide Profile header" Click="ProfileHeaderToggle_Click">
+                            <MenuFlyoutItem.Icon><FontIcon x:Name="ProfileHeaderIcon" Glyph="&#xED1A;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
                         <MenuFlyoutSeparator x:Name="ProfileDeleteSeparator" />
-                        <MenuFlyoutItem x:Name="ProfileDeleteItem" Text="Delete Profile…" Click="ProfileDelete_Click" />
+                        <MenuFlyoutItem x:Name="ProfileDeleteItem" Text="Delete Profile…" Click="ProfileDelete_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
                     </MenuFlyout>
                 </Grid.ContextFlyout>
                 <Canvas x:Name="ProfileStrip" />
@@ -548,11 +561,18 @@
                 <FontIcon Glyph="&#xE710;" FontSize="14" />
                 <Button.Flyout>
                     <MenuFlyout Placement="TopEdgeAlignedRight" Opening="PlusMenu_Opening" Opened="SidebarMenu_Opened" Closed="PlusMenu_Closed">
-                        <MenuFlyoutItem x:Name="PlusNewProfileItem" Text="New Profile" Click="NewProfile_Click" />
-                        <MenuFlyoutItem x:Name="PlusNewTabItem" Text="New tab" Click="NewTab_Click" />
-                        <MenuFlyoutItem x:Name="PlusNewFolderItem" Text="New tab group" Click="NewFolder_Click" />
+                        <MenuFlyoutItem x:Name="PlusNewProfileItem" Text="New Profile" Click="NewProfile_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8FA;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="PlusNewTabItem" Text="New tab" Click="NewTab_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE710;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="PlusNewFolderItem" Text="New tab group" Click="NewFolder_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8B7;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
                         <!-- A live folder keeps itself filled from somewhere (LiveFolders.cs). -->
                         <MenuFlyoutSubItem x:Name="PlusLiveFolderItem" Text="New live folder">
+                            <MenuFlyoutSubItem.Icon><FontIcon Glyph="&#xE8F4;" /></MenuFlyoutSubItem.Icon>
                             <MenuFlyoutItem x:Name="PlusGitHubItem" Text="GitHub pull requests" Click="NewPullsFolder_Click" />
                         </MenuFlyoutSubItem>
                     </MenuFlyout>

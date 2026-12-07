@@ -88,10 +88,12 @@ public sealed partial class MainWindow
         foreach (var button in new[] { Toolbar.SidebarToggleButton, Toolbar.BackButton, Toolbar.ForwardButton, Toolbar.ReloadButton })
             button.Visibility = sidebarRow;
         AddressBar.Visibility = sidebarRow;
+        // The top row's right end, which the address no longer takes, is the account's (Account.cs).
+        ShowAccount();
         ApplyPageInset();
         // The menu on the line of the bar's buttons: the bar 40 high from the page's top (the inset down), the row 32
-        // from the sidebar's (6 down).
-        Toolbar.Margin = new Thickness(0, shown ? PageInset + 20 - 6 - 16 : 0, 0, 0);
+        // from the sidebar's (6 down). Below it, the room the address's margins gave the Essentials in the sidebar layout.
+        Toolbar.Margin = new Thickness(0, shown ? PageInset + 20 - 6 - 16 : 0, 0, shown ? 10 : 0);
         // The gap above the page is too narrow for a split page's dots to hang in, so they sit on the bar's top; the
         // loading bar stays in the gap, centred in it.
         foreach (var pane in _panes) pane.Handle.Margin = new Thickness(0, shown ? -4 : -12, 0, 0);
@@ -458,32 +460,70 @@ public sealed partial class MainWindow
     /// </summary>
     private static string PageColorScript() => """
         (() => {
-          // Any CSS colour (rgb, hex, oklch, lab, color()…) as rgb, by painting it on a pixel and reading it back; null
-          // unless it's all but opaque (0.9).
+          // Any CSS colour (rgb, hex, oklch, lab, color()…) painted on a pixel, over another if given, and read back:
+          // [r, g, b, a]; null if it isn't one.
           const pixel = document.createElement('canvas');
           pixel.width = pixel.height = 1;
           const paint = pixel.getContext('2d', { willReadFrequently: true });
-          const solid = (c) => {
+          const painted = (c, under) => {
             if (!c || c === 'transparent' || !paint) return null;
             paint.fillStyle = '#010203';
             paint.fillStyle = c;
             if (paint.fillStyle === '#010203' && !/^#010203$/i.test(c)) return null;
             paint.clearRect(0, 0, 1, 1);
-            paint.fillRect(0, 0, 1, 1);
-            const d = paint.getImageData(0, 0, 1, 1).data;
-            return d[3] >= 230 ? 'rgb(' + d[0] + ', ' + d[1] + ', ' + d[2] + ')' : null;
-          };
-          const colourAt = (x) => {
-            for (let el = document.elementFromPoint(x, 1); el; el = el.parentElement) {
-              const c = solid(getComputedStyle(el).backgroundColor);
-              if (c) return c;
+            if (under) {
+              paint.fillStyle = under;
+              paint.fillRect(0, 0, 1, 1);
+              paint.fillStyle = c;
             }
+            paint.fillRect(0, 0, 1, 1);
+            return paint.getImageData(0, 0, 1, 1).data;
+          };
+          const rgb = (d) => 'rgb(' + d[0] + ', ' + d[1] + ', ' + d[2] + ')';
+          // A colour as rgb, null unless it's all but opaque (0.9).
+          const solid = (c) => {
+            const d = painted(c);
+            return d && d[3] >= 230 ? rgb(d) : null;
+          };
+          // The page's own background, under everything.
+          const pageColour = () => {
             for (const el of [document.body, document.documentElement]) {
               const c = el && solid(getComputedStyle(el).backgroundColor);
               if (c) return c;
             }
             const dark = /dark/.test(getComputedStyle(document.documentElement).colorScheme) && matchMedia('(prefers-color-scheme: dark)').matches;
             return dark ? 'rgb(18, 18, 18)' : 'rgb(255, 255, 255)';
+          };
+          // Everything stacked at the point, top first, not just the top one and what it's in: a see-through overlay
+          // there (GitHub's loading bar, fixed across the top) isn't inside the header under it ("the web page doesn't
+          // always report its theme color", 2026-12-07). Each with the layers it draws over its own background: a
+          // ::before or ::after covering it, as X's header has its white, which elementsFromPoint never returns (missed,
+          // the bar took the colour of each video going by under the header: "scrolling x i see the page bar switching
+          // black and white", 2026-12-07). A frosted one (half opaque or more) is the colour over the page's background,
+          // never over what scrolls under it. A strip under 8px tall (a loading bar, GitHub's blue one or YouTube's red
+          // one, growing across the top as a page loads) is looked past: the bar took its colour while it showed ("the
+          // loading bar under a pagebar will make the page bar accept the loading bar's color", 2026-12-07).
+          const thin = 8;
+          const layers = (el) => {
+            const box = el.getBoundingClientRect();
+            if (box.height < thin) return [];
+            const own = getComputedStyle(el);
+            const covering = ['::after', '::before'].map(p => getComputedStyle(el, p)).filter(p => p.content !== 'none'
+              && (p.position === 'absolute' || p.position === 'fixed') && !(parseFloat(p.width) < box.width / 2)
+              && !(parseFloat(p.height) < thin));
+            return [...covering, own];
+          };
+          const colourAt = (x) => {
+            for (const el of document.elementsFromPoint(x, 1))
+              for (const style of layers(el)) {
+                const c = style.backgroundColor;
+                const d = painted(c);
+                const alpha = d ? d[3] * (parseFloat(style.opacity) || 0) : 0;
+                if (alpha < 128) continue;
+                if (alpha >= 230) return rgb(d);
+                return rgb(painted(c, pageColour()));
+              }
+            return pageColour();
           };
           // Not before the page first paints (or, hidden and so never painting, has parsed): till then its stylesheets
           // may not have loaded, and a dark page would read as white for a moment.

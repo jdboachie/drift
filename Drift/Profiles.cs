@@ -214,6 +214,7 @@ public sealed partial class MainWindow
             }
             PlaceProfilePages();
             ShowProfileHeader();
+            ShowAccount();
         }
         // The tab you were last on there, if it's still that Profile's; one now in another would take you on to that one.
         var tab = show ?? (to.LastActive is { } last && ProfileOf(last) == to ? last : null);
