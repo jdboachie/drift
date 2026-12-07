@@ -30,7 +30,7 @@ internal sealed class PlayerWindow : Window
     private static Box? _lastPlace;
 
     private const int DragStripHeight = 40;   // the top strip, where the site's name is
-    private const int ButtonsWidth = 80;      // Back to tab and Close, at its right end (Drift's player's, 10px in)
+    private const int ButtonsWidth = 88;      // Back to tab and Close, at its right end (Drift's player's, 10px in)
 
     private readonly WebView2 _view = new() { DefaultBackgroundColor = Colors.Black };
 
@@ -52,6 +52,7 @@ internal sealed class PlayerWindow : Window
             if (change.DidSizeChange) SetDragStrip();
         };
         RoundCorners();
+        _sizing = KeepShape;
         // The top strip drags the window, so the page never sees the pointer over it: Drift's player
         // (Pip.cs) is told, to keep its controls showing there. A page's own window just ignores it.
         try
@@ -66,7 +67,7 @@ internal sealed class PlayerWindow : Window
         }
         Closed += (_, _) =>
         {
-            if (_revealed) _lastPlace = new Box(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
+            if (_revealed) _lastPlace = new Box(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.ClientSize.Width, AppWindow.ClientSize.Height);
             Open.Remove(this);
             foreach (var (key, spare) in Spares.ToArray())
                 if (spare.IsCompletedSuccessfully && spare.Result == this) Spares.Remove(key);
@@ -144,6 +145,11 @@ internal sealed class PlayerWindow : Window
             var making = Spares.Remove(key, out var spare) ? spare : MakeAsync(isPrivate, profile);
             player = await making;
             Open.Add(player);
+            player._ratio = videoWidth > 0 && videoHeight > 0 ? videoWidth / videoHeight : 0;
+            player._isPlayer = revealWhenDrawn;
+            // Resizing keeps Drift's player its video's shape (KeepShape), once it knows it (RevealDrawn).
+            if (!player._hooked)
+                player._hooked = SetWindowSubclass(Win32Interop.GetWindowFromWindowId(player.AppWindow.Id), player._sizing, 1, IntPtr.Zero);
             player.Place(owner, videoWidth, videoHeight);
             e.NewWindow = player._view.CoreWebView2;
             e.Handled = true;
@@ -178,10 +184,34 @@ internal sealed class PlayerWindow : Window
     private static bool _nextWired;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _revealTimer;
 
-    /// <summary>Drift's player has drawn its first picture: its window comes on screen.</summary>
-    public static void RevealDrawn()
+    /// <summary>Drift's player has drawn its first picture: its window takes the video's shape and comes on screen.</summary>
+    public static void RevealDrawn(double? shape)
     {
+        if (shape is { } ratio) ShapeTo(ratio);
         foreach (var player in Open.ToArray()) player.Reveal();
+    }
+
+    /// <summary>Drift's player's video is this shape (its width over its height): so is its window, from now on, resizing included.</summary>
+    public static void ShapeTo(double ratio)
+    {
+        foreach (var player in Open.ToArray())
+            if (player._isPlayer) player.Reshape(ratio);
+    }
+
+    /// <summary>Drift's player, rather than a page's own window.</summary>
+    private bool _isPlayer;
+
+    /// <summary>The video's shape, as big as it is now, from its corner nearest the screen's (PlayerPlacement.Place).</summary>
+    private void Reshape(double ratio)
+    {
+        _ratio = ratio;
+        var inside = AppWindow.ClientSize;
+        if (inside.Width <= 0 || inside.Height <= 0 || Math.Abs((double)inside.Width / inside.Height - ratio) < 0.01) return;
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        var place = PlayerPlacement.Place(new Box(AppWindow.Position.X, AppWindow.Position.Y, inside.Width, inside.Height),
+            (int)Math.Round(1000 * ratio), 1000, new Box(area.X, area.Y, area.Width, area.Height));
+        AppWindow.MoveAndResize(new RectInt32(place.X, place.Y,
+            place.Width + AppWindow.Size.Width - inside.Width, place.Height + AppWindow.Size.Height - inside.Height));
     }
 
     private void Reveal()
@@ -230,9 +260,50 @@ internal sealed class PlayerWindow : Window
         var area = DisplayArea.GetFromWindowId(owner.AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         var place = PlayerPlacement.Place(_lastPlace, (int)Math.Round(width * scale), (int)Math.Round(height * scale),
             new Box(area.X, area.Y, area.Width, area.Height));
-        AppWindow.MoveAndResize(new RectInt32(place.X, place.Y, place.Width, place.Height));
+        // The inside is the video's shape; the frame goes around it.
+        var frameWidth = AppWindow.Size.Width - AppWindow.ClientSize.Width;
+        var frameHeight = AppWindow.Size.Height - AppWindow.ClientSize.Height;
+        AppWindow.MoveAndResize(new RectInt32(place.X, place.Y, place.Width + frameWidth, place.Height + frameHeight));
         SetDragStrip();
     }
+
+    /// <summary>The video's width over its height, while this is Drift's player (0: a page's own window, any shape).</summary>
+    private double _ratio;
+
+    // Kept here: Windows calls it for as long as the window lives.
+    private readonly SubclassProc _sizing;
+    private bool _hooked;
+
+    private IntPtr KeepShape(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam, IntPtr id, IntPtr data)
+    {
+        const uint WM_SIZING = 0x0214;
+        if (message == WM_SIZING && _ratio > 0 && GetWindowRect(hwnd, out var outer) && GetClientRect(hwnd, out var inner))
+        {
+            var r = Marshal.PtrToStructure<Rect>(lParam);
+            var fit = PlayerPlacement.Sizing((int)wParam, new Box(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top), _ratio,
+                (outer.Right - outer.Left) - (inner.Right - inner.Left), (outer.Bottom - outer.Top) - (inner.Bottom - inner.Top));
+            Marshal.StructureToPtr(new Rect { Left = fit.X, Top = fit.Y, Right = fit.X + fit.Width, Bottom = fit.Y + fit.Height }, lParam, false);
+            return 1;
+        }
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+
+    private delegate IntPtr SubclassProc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam, IntPtr id, IntPtr data);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("comctl32.dll")]
+    private static extern bool SetWindowSubclass(IntPtr hwnd, SubclassProc proc, nuint id, IntPtr data);
+
+    [DllImport("comctl32.dll")]
+    private static extern IntPtr DefSubclassProc(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
 
     /// <summary>The top strip drags the window, apart from the buttons at its right end.</summary>
     private void SetDragStrip()

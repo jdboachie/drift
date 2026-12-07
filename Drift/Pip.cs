@@ -255,19 +255,19 @@ public sealed partial class MainWindow
               .shade.top-shade { top: 0; height: 72px; background: linear-gradient(rgba(0, 0, 0, .55), rgba(0, 0, 0, 0)); }
               .shade.bottom-shade { bottom: 0; height: 100px; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .65)); }
               .top { top: 0; height: 72px; display: flex; align-items: flex-start; padding: 10px 10px 0 16px; pointer-events: none; }
-              .site { flex: 1; min-width: 0; line-height: 32px; font-size: 12px; color: rgba(255, 255, 255, .86);
+              .site { flex: 1; min-width: 0; line-height: 36px; font-size: 12px; color: rgba(255, 255, 255, .86);
                 white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
               .top .buttons { display: flex; gap: 4px; pointer-events: none; }
               .bottom { bottom: 0; padding: 28px 10px 10px; pointer-events: none; }
-              .row { display: flex; align-items: center; height: 32px; }
+              .row { display: flex; align-items: center; height: 36px; }
               .spacer { flex: 1; }
               /* Windows' dark acrylic: the video blurred behind, a grey tint, faint grain and a hairline edge. */
               /* Mostly see-through, so the icons stay white in both modes; the mode only tints it. */
-              button { width: 28px; height: 28px; margin: 2px; padding: 0; border: 1px solid rgba(255, 255, 255, .12); border-radius: 50%; color: #fff;
+              button { width: 32px; height: 32px; margin: 2px; padding: 0; border: 1px solid rgba(255, 255, 255, .12); border-radius: 50%; color: #fff;
                 background-color: rgba(32, 32, 32, .2); text-shadow: 0 0 6px rgba(0, 0, 0, .35);
                 background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='64' height='64' filter='url(%23n)' opacity='.06'/></svg>");
                 backdrop-filter: blur(24px) saturate(140%);
-                display: grid; place-items: center; font: 14px 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; outline: none;
+                display: grid; place-items: center; font: 16px 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; outline: none;
                 transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 120ms ease; }
               button:hover { background-color: rgba(32, 32, 32, .34); }
               button:active { background-color: rgba(32, 32, 32, .26); color: rgba(255, 255, 255, .78); }
@@ -279,8 +279,10 @@ public sealed partial class MainWindow
               }
               button:focus-visible { box-shadow: 0 0 0 2px #fff; }
               /* Fluent's × fills more of its box than the other icons: smaller, it matches them. */
-              button.close { font-size: 10px; }
-              .time { margin-left: 4px; font-size: 12px; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .86); white-space: nowrap; }
+              button.close { font-size: 12px; }
+              /* As X has it: on the right, by the sound, the time so far bright and the length dimmer. */
+              .time { margin-right: 6px; font-size: 13px; font-variant-numeric: tabular-nums; color: #fff; white-space: nowrap; }
+              .time .total { color: rgba(255, 255, 255, .6); }
               .bar { position: relative; height: 16px; margin: 0 2px 2px; cursor: pointer; touch-action: none; }
               .bar.live { visibility: hidden; }
               .track { position: absolute; left: 0; right: 0; top: 6px; height: 4px; border-radius: 2px; overflow: hidden; background: rgba(255, 255, 255, .24); }
@@ -304,11 +306,11 @@ public sealed partial class MainWindow
                 el('div', 'top', el('div', 'site'), el('div', 'buttons', button('back', 'Back to tab', '\uE8A7'), button('close', 'Close', '\uE8BB'))),
                 el('div', 'bottom',
                   el('div', 'bar', el('div', 'track', el('div', 'buffered'), el('div', 'played')), el('div', 'thumb')),
-                  el('div', 'row', el('button', 'play'), el('div', 'time'), el('div', 'spacer'), el('button', 'mute')))));
+                  el('div', 'row', el('button', 'play'), el('div', 'spacer'), el('div', 'time', el('span', 'now'), el('span', 'total')), el('button', 'mute')))));
             const $ = (s) => d.querySelector(s);
             const canvas = $('canvas'), g = canvas.getContext('2d');
             const bar = $('.bar'), played = $('.played'), buffered = $('.buffered'), thumb = $('.thumb');
-            const play = $('.play'), mute = $('.mute'), time = $('.time');
+            const play = $('.play'), mute = $('.mute'), now = $('.time .now'), total = $('.time .total');
             $('.site').textContent = location.hostname.replace(/^www\./, '');
             const off = new AbortController(), on = { signal: off.signal };
 
@@ -384,7 +386,7 @@ public sealed partial class MainWindow
             }, on);
 
             // Each frame: the video (when there's a new picture or the window changed size), the bar and the clock.
-            let drawnAt = -1, drawnW = 0, drawnH = 0, shownTime = '', announced = false, waited = 0;
+            let drawnAt = -1, drawnW = 0, drawnH = 0, shownTime = '', announced = false, waited = 0, sentShape = 0;
             const frame = () => {
               if (ended) return;
               // The page took its video away (it moved on to something else).
@@ -405,11 +407,19 @@ public sealed partial class MainWindow
                 buffered.style.width = (Math.min(1, ahead / v.duration) * 100) + '%';
               }
               const text = live() ? 'Live' : clock(wanted ?? v.currentTime) + ' / ' + clock(v.duration);
-              if (text !== shownTime) { time.textContent = text; shownTime = text; }
+              if (text !== shownTime) {
+                now.textContent = live() ? 'Live' : clock(wanted ?? v.currentTime);
+                total.textContent = live() ? '' : ' / ' + clock(v.duration);
+                shownTime = text;
+              }
               // This page's clock, as hideAt is: the window's (the frame's time) started later.
               if (performance.now() > hideAt && !keepShowing() && d.body.classList.contains('shown')) { d.body.classList.remove('shown'); d.body.classList.add('idle'); }
               // Its first picture's drawn (or the video has none yet): Drift shows its window (PlayerWindow.RevealDrawn).
-              if (!announced && (drawnAt >= 0 || ++waited > 20)) { announced = true; post(token + ':pip:enter:player'); }
+              // With the video's shape, which its window keeps (the size asked for above doesn't reach Drift), and
+              // again whenever that changes (an ad before the video, say).
+              const shape = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 0;
+              if (!announced && (drawnAt >= 0 || ++waited > 20)) { announced = true; sentShape = shape; post(token + ':pip:enter:player:' + shape); }
+              else if (announced && shape && Math.abs(shape - sentShape) > 0.01) { sentShape = shape; post(token + ':pip:shape:' + shape); }
               w.requestAnimationFrame(frame);
             };
             show(2500);
@@ -463,6 +473,11 @@ public sealed partial class MainWindow
         catch { }
     }
 
+    /// <summary>A video's width over its height, as the player sends it; none for a nonsense one.</summary>
+    private static double? VideoShape(string text) =>
+        double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var shape)
+        && shape is > 0.1 and < 10 ? shape : null;
+
     /// <summary>A page went into picture-in-picture, or came out ("leave:1" still playing).</summary>
     private void OnPipMessage(BrowserTab tab, string message)
     {
@@ -476,15 +491,21 @@ public sealed partial class MainWindow
             _pipAsked = (tab, DateTime.UtcNow, message == "asking:player");
             return;
         }
+        // Drift's player's video changed shape: its window follows.
+        if (message.StartsWith("shape:", StringComparison.Ordinal))
+        {
+            if (VideoShape(message["shape:".Length..]) is { } shape) PlayerWindow.ShapeTo(shape);
+            return;
+        }
         if (message.StartsWith("enter", StringComparison.Ordinal))
         {
             _pipTab = tab;
             // Chromium's own window shows a hidden tab's video; a page's own window needs the tab drawn.
             // Drift's player draws the video itself (PlayerScript).
-            if (message == "enter:player")
+            if (message.StartsWith("enter:player", StringComparison.Ordinal))
             {
-                // It's drawn: its window, kept hidden till now, comes on screen (PlayerWindow).
-                PlayerWindow.RevealDrawn();
+                // It's drawn: its window, kept hidden till now, takes the video's shape and comes on screen (PlayerWindow).
+                PlayerWindow.RevealDrawn(VideoShape(message["enter:player".Length..].TrimStart(':')));
                 return;
             }
             if (message == "enter:page") KeepDrawing(tab, true);
