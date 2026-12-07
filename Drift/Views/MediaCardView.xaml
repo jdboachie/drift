@@ -99,16 +99,38 @@
                         <Image x:Name="Icon" x:FieldModifier="internal" Width="16" Height="16" />
                     </Grid>
                 </Button>
+                <!-- The site's previous and next where it has them (a track, a video), with the track icons; else 10 seconds
+                     back and on, with a circling arrow round a 10 (MediaControls.ShowSkipsAsync). -->
                 <Button x:Name="BackButton" x:FieldModifier="internal" Grid.Column="2" Click="{x:Bind Owner.MediaBack_Click}" Style="{StaticResource IconButtonStyle}"
-                        AutomationProperties.Name="Skip back" ToolTipService.ToolTip="Skip back">
-                    <FontIcon Glyph="&#xE892;" FontSize="12" />
+                        AutomationProperties.Name="Back 10 seconds" ToolTipService.ToolTip="Back 10 seconds">
+                    <Grid>
+                        <FontIcon x:Name="BackTrackGlyph" x:FieldModifier="internal" Glyph="&#xE892;" FontSize="12" Visibility="Collapsed" />
+                        <Viewbox x:Name="BackSeekGlyph" x:FieldModifier="internal" Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="M12,3 A9,9 0 1 1 4.2,7.5 M14.4,0.6 L12,3 L14.4,5.4" Stroke="{ThemeResource DriftIconBrush}" StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                <TextBlock Width="24" Canvas.Top="5.5" Text="10" FontSize="9" FontWeight="SemiBold" TextAlignment="Center" />
+                            </Canvas>
+                        </Viewbox>
+                    </Grid>
                 </Button>
                 <Button x:Name="PlayButton" x:FieldModifier="internal" Grid.Column="4" Click="{x:Bind Owner.MediaPlay_Click}" Style="{StaticResource IconButtonStyle}">
                     <FontIcon x:Name="PlayGlyph" x:FieldModifier="internal" Glyph="&#xE769;" FontSize="14" />
                 </Button>
                 <Button x:Name="ForwardButton" x:FieldModifier="internal" Grid.Column="6" Click="{x:Bind Owner.MediaForward_Click}" Style="{StaticResource IconButtonStyle}"
-                        AutomationProperties.Name="Skip forward" ToolTipService.ToolTip="Skip forward">
-                    <FontIcon Glyph="&#xE893;" FontSize="12" />
+                        AutomationProperties.Name="Forward 10 seconds" ToolTipService.ToolTip="Forward 10 seconds">
+                    <Grid>
+                        <FontIcon x:Name="ForwardTrackGlyph" x:FieldModifier="internal" Glyph="&#xE893;" FontSize="12" Visibility="Collapsed" />
+                        <Viewbox x:Name="ForwardSeekGlyph" x:FieldModifier="internal" Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="M12,3 A9,9 0 1 1 4.2,7.5 M14.4,0.6 L12,3 L14.4,5.4" Stroke="{ThemeResource DriftIconBrush}" StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
+                                    <Path.RenderTransform><ScaleTransform ScaleX="-1" CenterX="12" /></Path.RenderTransform>
+                                </Path>
+                                <TextBlock Width="24" Canvas.Top="5.5" Text="10" FontSize="9" FontWeight="SemiBold" TextAlignment="Center" />
+                            </Canvas>
+                        </Viewbox>
+                    </Grid>
                 </Button>
                 <Button x:Name="MuteButton" x:FieldModifier="internal" Grid.Column="8" Click="{x:Bind Owner.MediaMute_Click}" Style="{StaticResource IconButtonStyle}">
                     <FontIcon x:Name="MuteGlyph" x:FieldModifier="internal" Glyph="&#xE767;" FontSize="14" />

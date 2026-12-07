@@ -87,6 +87,14 @@ public sealed partial class MainWindow
               return playing ? 'paused' : 'playing';
             },
             pause: () => { const m = media(); if (!press('pause') && m) m.pause(); },
+            // What skipping each way does here, as skip below decides it: the site's previous or next (a track, a
+            // video), else 10 seconds back or on, else nothing. "back,forward", for the buttons' icons and names.
+            skips: () => [-1, 1].map((direction) => {
+              if (mediaKeys[direction < 0 ? 'previoustrack' : 'nexttrack']) return 'track';
+              const m = media();
+              if (m && isFinite(m.duration)) return 'seek';
+              return mediaKeys[direction < 0 ? 'seekbackward' : 'seekforward'] ? 'seek' : 'none';
+            }).join(','),
             skip: (direction) => {
               if (press(direction < 0 ? 'previoustrack' : 'nexttrack')) return 'track';
               const m = media();
@@ -234,6 +242,7 @@ public sealed partial class MainWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(MediaCard.TabButton, "Go to " + tab.Title);
         SetMediaButton(MediaCard.PlayButton, MediaCard.PlayGlyph, tab.IsPlayingAudio ? "" : "", tab.IsPlayingAudio ? "Pause" : "Play");
         SetMediaButton(MediaCard.MuteButton, MediaCard.MuteGlyph, tab.IsMuted ? "" : "", tab.IsMuted ? "Unmute" : "Mute");
+        _ = ShowSkipsAsync(tab);
 
         // Paused: gone once it's been paused long enough, unless something plays meanwhile.
         if (!tab.IsPlayingAudio)
@@ -260,6 +269,39 @@ public sealed partial class MainWindow
     {
         try { action(); }
         catch (Exception error) { App.LogCrash(error); }
+    }
+
+    /// <summary>
+    /// The skip buttons as what they'll do on this page: the site's previous and next, with the track icons, or
+    /// 10 seconds back and on, with the circling arrows. Until 2026-12-07 they always showed the track icons and
+    /// said "Skip back" and "Skip forward", whichever they did ("sometiemsis says skip forward but uses the next
+    /// track icon").
+    /// </summary>
+    private async Task ShowSkipsAsync(BrowserTab tab)
+    {
+        if (tab.View.CoreWebView2 is not { } core) return;
+        try
+        {
+            if ((await EvaluateAsync(core, "window.__driftMedia ? window.__driftMedia.skips() : ''", gesture: false))?.GetString() is not { Length: > 0 } text
+                || tab != _mediaTab)
+                return;
+            var kinds = text.Split(',');
+            SetSkip(MediaCard.BackButton, MediaCard.BackTrackGlyph, MediaCard.BackSeekGlyph, kinds[0] == "track", "Previous", $"Back {SkipSeconds} seconds");
+            SetSkip(MediaCard.ForwardButton, MediaCard.ForwardTrackGlyph, MediaCard.ForwardSeekGlyph, kinds.ElementAtOrDefault(1) == "track", "Next", $"Forward {SkipSeconds} seconds");
+        }
+        catch
+        {
+            // The page went away, or is busy: next time.
+        }
+    }
+
+    private static void SetSkip(Button button, FrameworkElement trackGlyph, FrameworkElement seekGlyph, bool track, string trackName, string seekName)
+    {
+        trackGlyph.Visibility = track ? Visibility.Visible : Visibility.Collapsed;
+        seekGlyph.Visibility = track ? Visibility.Collapsed : Visibility.Visible;
+        var name = track ? trackName : seekName;
+        ToolTipService.SetToolTip(button, name);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, name);
     }
 
     private static void SetMediaButton(Button button, FontIcon icon, string glyph, string name)
@@ -323,6 +365,8 @@ public sealed partial class MainWindow
         try { await EvaluateAsync(core, expression, gesture: true); }
         catch { }
         if (_mediaExpanded) await RefreshMediaStateAsync();
+        // A new track can bring the site's previous, or take its next away.
+        if (_mediaTab is { } now) await ShowSkipsAsync(now);
     }
 
     internal void MediaMute_Click(object sender, RoutedEventArgs e)
@@ -503,6 +547,7 @@ public sealed partial class MainWindow
             SetMediaArt(MediaArtwork.Pick(root.GetProperty("art").EnumerateArray()
                 .Select(a => (a[0].GetString() ?? "", a[1].GetString())).ToList(), ArtPixels));
             MediaCard.PipButton.Visibility = root.GetProperty("video").GetBoolean() ? Visibility.Visible : Visibility.Collapsed;
+            _ = ShowSkipsAsync(tab);
             MediaCard.Duration.Text = _mediaDuration > 0 ? MediaTime.Format(_mediaDuration) : "";
             if (!_scrubbing) ShowMediaTime(time);
         }
