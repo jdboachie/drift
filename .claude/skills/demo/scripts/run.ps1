@@ -16,9 +16,11 @@ if ($Seed) {
     @{ Url = 'https://example.net/'; Title = 'Example Net'; Pinned = $false; Place = 'Regular' },
     @{ Url = 'https://www.iana.org/'; Title = 'IANA'; Pinned = $false; Place = 'Regular' }
   )
-  $session = @{ Tabs = $tabs; Active = 0; Folders = @(); Closed = @();
+  # Not $session: PowerShell names ignore case, and that would overwrite -Session.
+  $seeded = @{ Tabs = $tabs; Active = 0; Folders = @(); Closed = @();
     Splits = @(@{ Pages = @(0, 1, 2); Shares = @(0.4, 0.3, 0.3); Row = 0 }); PullsFolderMade = $true }
-  $session | ConvertTo-Json -Depth 6 | Out-File -Encoding utf8 "$DemoHome\AppData\Local\Drift\session.json"
+  # Without a byte-order mark, which Out-File -Encoding utf8 adds in Windows PowerShell and Drift's reader refuses.
+  [IO.File]::WriteAllText("$DemoHome\AppData\Local\Drift\session.json", ($seeded | ConvertTo-Json -Depth 6))
 }
 if ($Session) { Copy-Item $Session "$DemoHome\AppData\Local\Drift\session.json" -Force }
 Add-Type -AssemblyName System.Windows.Forms
