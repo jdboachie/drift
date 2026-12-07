@@ -100,6 +100,12 @@ miss it. Items marked "check" haven't been confirmed in Drift.
   Peek opening into a lower page, and switching a split between side by side and stacked.
   With it, Zen's grid for four pages (two over two). Splits of up to four side by side are done.
 
+- **Tabs on top**, the rest of Dia's top bar: with the page bars on (Settings › General › Layout),
+  the tabs in a row along the top instead of the sidebar. Left out when the page bars were built
+  (2026-12-07), which keep the tabs in the sidebar.
+- **The page bar on the window** (the prototype's "on the window" variant, which the user liked
+  too): one bar across the top of the window over every page, instead of one per page.
+
 ## Probably handled by WebView2 (check)
 
 - Find in page (Ctrl+F); also "Find on Page" in the command bar

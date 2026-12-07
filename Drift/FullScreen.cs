@@ -48,7 +48,7 @@ public sealed partial class MainWindow
         from.Children.Remove(view);
         FullScreenHost.Children.Add(view);
         FullScreenHost.Visibility = Visibility.Visible;
-        SetCornerRadius(view, 0);
+        ReshapeClip(view);
         if (!_windowWasFullScreen) AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
         // Nothing of the window's own takes clicks over it: the title bar's drag strip runs along its top.
         UpdateDragRegions();
@@ -72,7 +72,7 @@ public sealed partial class MainWindow
         if (from is not null && from.XamlRoot is not null)
         {
             from.Children.Add(view);
-            SetCornerRadius(view, 5);
+            ReshapeClip(view);
         }
         if (!_windowWasFullScreen && AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen)
             AppWindow.SetPresenter(AppWindowPresenterKind.Default);

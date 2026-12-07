@@ -54,6 +54,8 @@ public sealed partial class MainWindow
         var pointer = PointerOverWindow();
         // The split page under the pointer shows its handle (SplitHandles.cs).
         PagePointerAt(pointer);
+        // And the page bar under it shows its tools (PageBars.cs).
+        PageBarsPointerAt(pointer);
         var at = layout.Locate(pointer is { } p ? (p.X, p.Y) : null, _captionReveal.Shown);
         // Over Peek's grabber, the pointer's there for the grabber.
         if (pointer is { } q && PeekGrabberArea is { } grabber
@@ -63,7 +65,8 @@ public sealed partial class MainWindow
             foreach (var handle in PageHandleAreas())
                 if (h.X >= handle.X && h.X < handle.Right && h.Y >= handle.Y && h.Y < handle.Bottom) at = PointerAt.Away;
         var buttonDown = IsKeyDown(0x01) || IsKeyDown(0x02);
-        var blocked = _commandBarOpen || AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
+        // With the bars on the pages, the window buttons are on the last one's (PageBars.cs).
+        var blocked = _commandBarOpen || AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen || PageBarsShown;
 
         switch (_captionReveal.Update(Environment.TickCount64, at, buttonDown, blocked))
         {
@@ -80,9 +83,7 @@ public sealed partial class MainWindow
     {
         _captionCollapse?.Stop();
         var maximized = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };
-        CaptionBar.MaximizeGlyph.Glyph = maximized ? "" : "";
-        if (CaptionBar.MaximizeGlyph.Parent is FrameworkElement button)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, maximized ? "Restore" : "Maximize");
+        CaptionBar.Buttons.ShowMaximized(maximized);
         if (!_uiSettings.AnimationsEnabled)
         {
             // Windows' animation effects are off: a fade where it stands, no slide.

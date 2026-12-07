@@ -430,7 +430,8 @@ public sealed partial class MainWindow
     /// <summary>You've left a tab: if it's playing a video, the video floats (AutoPip decides).</summary>
     private async Task FloatOnLeaveAsync(BrowserTab tab)
     {
-        if (!Settings.Current.AutoPictureInPicture || tab.View.CoreWebView2 is not { } core) return;
+        if (!Settings.Current.AutoPictureInPicture || AutoPip.IsOffFor(Settings.Current.AutoPipOffSites, tab.Url)
+            || tab.View.CoreWebView2 is not { } core) return;
         try
         {
             if (await EvaluateAsync(core, "window.__driftPip && window.__driftPip.state()", gesture: false) is not { } state) return;

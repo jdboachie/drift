@@ -65,8 +65,18 @@
                 VerticalAlignment="Center"
                 Height="26" MinHeight="0" MinWidth="0"
                 Padding="6,0"
-                Click="{x:Bind Owner.ZoomChip_Click}">
-            <TextBlock x:Name="ZoomChipText" x:FieldModifier="internal" FontSize="12" Foreground="{ThemeResource DriftSecondaryTextBrush}" />
+                Click="{x:Bind Owner.ZoomChip_Click}"
+                PointerEntered="{x:Bind Owner.ZoomChip_PointerEntered}" PointerExited="{x:Bind Owner.ZoomChip_PointerExited}"
+                PointerCanceled="{x:Bind Owner.ZoomChip_PointerExited}">
+            <!-- At rest a magnifier says it's the page's zoom; hovered, it says what a click does, Reset, in the same place
+                     (ZoomChip_PointerEntered), as site settings' level does. Both share one cell, so the chip keeps its width. -->
+                <Grid>
+                    <StackPanel x:Name="ZoomChipTextLevel" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
+                        <FontIcon Glyph="&#xE71E;" FontSize="11" VerticalAlignment="Center" Foreground="{ThemeResource DriftSecondaryTextBrush}" />
+                        <TextBlock x:Name="ZoomChipText" x:FieldModifier="internal" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource DriftSecondaryTextBrush}" />
+                    </StackPanel>
+                    <TextBlock Text="Reset" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0" />
+                </Grid>
         </Button>
         <Border x:Name="PrivateBadge" x:FieldModifier="internal"
                 Visibility="Collapsed"
@@ -101,60 +111,13 @@
                 Opacity="0"
                 ToolTipService.ToolTip="Site settings"
                 AutomationProperties.Name="Site settings"
+                Click="{x:Bind Owner.SiteInfoButton_Click}"
                 GotFocus="{x:Bind Owner.SiteInfoButton_FocusChanged}"
                 LostFocus="{x:Bind Owner.SiteInfoButton_FocusChanged}">
             <Button.OpacityTransition>
                 <ScalarTransition Duration="0:0:0.15" />
             </Button.OpacityTransition>
             <FontIcon Glyph="&#xE9E9;" FontSize="13" />
-        <Button.Flyout>
-            <Flyout x:Name="SiteInfoFlyout" x:FieldModifier="internal" Placement="BottomEdgeAlignedRight"
-                    Opening="{x:Bind Owner.SiteInfo_Opening}" Opened="{x:Bind Owner.SiteInfo_Opened}" Closed="{x:Bind Owner.SiteInfo_Closed}">
-                <StackPanel Width="300" Spacing="12">
-                    <!-- The site, after a padlock (or a warning), with what that means under its name. -->
-                    <Grid ColumnSpacing="8" RowSpacing="4">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <FontIcon x:Name="SiteInfoSecureGlyph" x:FieldModifier="internal" Glyph="&#xE72E;" FontSize="13" VerticalAlignment="Center" />
-                        <TextBlock x:Name="SiteInfoHost" x:FieldModifier="internal" Grid.Column="1" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                        <TextBlock x:Name="SiteInfoSecureText" x:FieldModifier="internal" Grid.Column="1" Grid.Row="1" FontSize="13" TextWrapping="Wrap"
-                                   Foreground="{ThemeResource DriftSecondaryTextBrush}" />
-                    </Grid>
-                    <!-- Ad blocking for this site (SiteAdBlock.cs): some sites break with it on. Shown once
-                         the ad blocker says how the site stands; not at all without one. -->
-                    <Grid x:Name="SiteAdBlockRow" x:FieldModifier="internal" Visibility="Collapsed" ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="Ad blocking" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <ToggleSwitch x:Name="SiteAdBlockSwitch" x:FieldModifier="internal" Grid.Column="1"
-                                      OnContent="" OffContent="" MinWidth="0" Margin="0,0,-12,0"
-                                      VerticalAlignment="Center"
-                                      AutomationProperties.Name="Ad blocking on this site"
-                                      Toggled="{x:Bind Owner.SiteAdBlock_Toggled}" />
-                    </Grid>
-                    <Border Height="1" Background="{ThemeResource DriftDividerBrush}" />
-                    <StackPanel Spacing="6">
-                        <TextBlock Text="Permissions" FontSize="13" FontWeight="SemiBold" />
-                        <StackPanel x:Name="SitePermissionList" x:FieldModifier="internal" Spacing="6" />
-                    </StackPanel>
-                    <Border Height="1" Background="{ThemeResource DriftDividerBrush}" />
-                    <StackPanel Spacing="6">
-                        <Button x:Name="ClearSiteDataButton" x:FieldModifier="internal" Content="Clear cookies and site data" Click="{x:Bind Owner.ClearSiteData_Click}" />
-                        <TextBlock x:Name="SiteDataText" x:FieldModifier="internal" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{ThemeResource DriftSecondaryTextBrush}"
-                                   Text="Signs you out of this site and clears what it has stored" />
-                    </StackPanel>
-                </StackPanel>
-            </Flyout>
-        </Button.Flyout>
         </Button>
     </StackPanel>
     <!-- At the pill's start, like Arc's: a padlock on secure pages, a warning on others. Its tooltip
@@ -169,5 +132,162 @@
             Click="{x:Bind Owner.SiteSecurity_Click}">
         <FontIcon x:Name="SiteSecurityGlyph" x:FieldModifier="internal" Glyph="&#xE72E;" FontSize="12" />
     </Button>
+    <!-- Site settings, as Arc for Windows' popover ("riff arc", then Drill-in, 2026-12-07): what you do most up front, the
+         site's details one step in. A TeachingTip ("use the teachingtip", 2026-12-07): its tail points at whichever button
+         opened it and follows it if the layout moves, with WinUI's own surface, shadow and open and close. Opened from code
+         (SiteInfo.cs OpenSiteInfo), from the pill's sliders, its padlock or a page bar's sliders. -->
+    <TeachingTip x:Name="SiteInfoTip" x:FieldModifier="internal" IsLightDismissEnabled="True" PreferredPlacement="Bottom"
+                 Closed="{x:Bind Owner.SiteInfo_Closed}">
+        <!-- The tip's own size and padding can't be set from here (its template is moved into a popup, out of reach of
+             the tip's resources, and reads them as StaticResources): its narrowest is 320 with the tail's room, so the panel
+             is 304 and, inside its 1px border, 302; it pads its content 12 all round, which the content, with its own,
+             reaches back over. -->
+        <Grid x:Name="SiteInfoViews" x:FieldModifier="internal" Width="302" Margin="-12">
+            <!-- The first view: Share and Copy link, big, as Arc's Share URL; the site's switches and zoom; the site. -->
+            <StackPanel x:Name="SiteInfoFirst" x:FieldModifier="internal">
+                <Grid ColumnSpacing="6" Margin="14,14,14,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="SiteShareButton" x:FieldModifier="internal" Style="{StaticResource PopoverButtonStyle}"
+                            Height="44" HorizontalAlignment="Stretch" Click="{x:Bind Owner.SiteShare_Click}"
+                            AutomationProperties.Name="Share">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE72D;" FontSize="16" />
+                            <TextBlock Text="Share" FontSize="13" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="SiteCopyButton" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource PopoverButtonStyle}"
+                            Height="44" HorizontalAlignment="Stretch" Click="{x:Bind Owner.SiteCopy_Click}"
+                            AutomationProperties.Name="Copy link">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon x:Name="SiteCopyGlyph" x:FieldModifier="internal" Glyph="&#xE71B;" FontSize="16" />
+                            <TextBlock x:Name="SiteCopyText" x:FieldModifier="internal" Text="Copy link" FontSize="13" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+                <TextBlock Text="This site" FontSize="12" Foreground="{ThemeResource DriftPopoverFaintTextBrush}" Margin="14,14,14,4" />
+                <!-- Ad blocking for this site (SiteAdBlock.cs): some sites break with it on. Shown once the ad blocker
+                     says how the site stands; not at all without one. -->
+                <Grid x:Name="SiteAdBlockRow" x:FieldModifier="internal" Visibility="Collapsed" ColumnSpacing="10" MinHeight="36" Margin="14,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xEA18;" FontSize="16" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="Ad blocking" FontSize="13" VerticalAlignment="Center" />
+                    <ToggleSwitch x:Name="SiteAdBlockSwitch" x:FieldModifier="internal" Grid.Column="2"
+                                  OnContent="" OffContent="" MinWidth="0" Margin="0,0,-12,0" VerticalAlignment="Center"
+                                  AutomationProperties.Name="Ad blocking on this site"
+                                  Toggled="{x:Bind Owner.SiteAdBlock_Toggled}" />
+                </Grid>
+                <!-- Automatic picture-in-picture for this site (Pip.cs); only while it's on in Settings. -->
+                <Grid x:Name="SitePipRow" x:FieldModifier="internal" ColumnSpacing="10" MinHeight="36" Margin="14,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xEE47;" FontSize="16" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="Automatic picture-in-picture" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <ToggleSwitch x:Name="SitePipSwitch" x:FieldModifier="internal" Grid.Column="2"
+                                  OnContent="" OffContent="" MinWidth="0" Margin="0,0,-12,0" VerticalAlignment="Center"
+                                  AutomationProperties.Name="Automatic picture-in-picture on this site"
+                                  Toggled="{x:Bind Owner.SitePip_Toggled}" />
+                </Grid>
+                <!-- Zoom, one of the site's settings (Chromium keeps a level per site), as Edge's menu has it ("do the zoom like
+                     this", 2026-12-07): − the level + as plain buttons, then full screen. The level resets to 100%, and
+                     says so when hovered. -->
+                <Grid ColumnSpacing="10" MinHeight="36" Margin="14,0,8,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE8A3;" FontSize="16" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="Zoom" FontSize="13" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                        <Button x:Name="SiteZoomOutButton" x:FieldModifier="internal" Style="{StaticResource PopoverGhostButtonStyle}"
+                                Width="32" Height="32" Click="{x:Bind Owner.SiteZoomOut_Click}"
+                                AutomationProperties.Name="Zoom out" ToolTipService.ToolTip="Zoom out">
+                            <FontIcon Glyph="&#xE949;" FontSize="13" />
+                        </Button>
+                        <Button x:Name="SiteZoomLevel" x:FieldModifier="internal" Style="{StaticResource PopoverGhostButtonStyle}"
+                                MinWidth="48" Height="32" Padding="4,0" Click="{x:Bind Owner.SiteZoomReset_Click}"
+                                PointerEntered="{x:Bind Owner.SiteZoomLevel_PointerEntered}" PointerExited="{x:Bind Owner.SiteZoomLevel_PointerExited}"
+                                PointerCanceled="{x:Bind Owner.SiteZoomLevel_PointerExited}">
+                            <Grid>
+                                <TextBlock x:Name="SiteZoomText" x:FieldModifier="internal" Text="100%" FontSize="13" HorizontalAlignment="Center" />
+                                <TextBlock x:Name="SiteZoomResetText" x:FieldModifier="internal" Text="Reset" FontSize="13" HorizontalAlignment="Center" Opacity="0" />
+                            </Grid>
+                        </Button>
+                        <Button x:Name="SiteZoomInButton" x:FieldModifier="internal" Style="{StaticResource PopoverGhostButtonStyle}"
+                                Width="32" Height="32" Click="{x:Bind Owner.SiteZoomIn_Click}"
+                                AutomationProperties.Name="Zoom in" ToolTipService.ToolTip="Zoom in">
+                            <FontIcon Glyph="&#xE948;" FontSize="13" />
+                        </Button>
+                        <Button x:Name="SiteFullScreenButton" x:FieldModifier="internal" Style="{StaticResource PopoverGhostButtonStyle}"
+                                Width="32" Height="32" Margin="6,0,0,0" Click="{x:Bind Owner.SiteFullScreen_Click}"
+                                AutomationProperties.Name="Full screen" ToolTipService.ToolTip="Full screen">
+                            <FontIcon Glyph="&#xE740;" FontSize="14" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+                <Border Height="1" Margin="14,10,14,0" Background="{ThemeResource DriftPopoverLineBrush}" />
+                <!-- The site: its padlock in grey, its name; the whole row goes in to the details. -->
+                <Button x:Name="SiteDetailsButton" x:FieldModifier="internal" Style="{StaticResource PopoverGhostButtonStyle}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="40" Margin="6" Padding="10,0,8,0"
+                        Click="{x:Bind Owner.SiteDetails_Click}">
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon x:Name="SiteRowGlyph" x:FieldModifier="internal" Glyph="&#xE72E;" FontSize="14" Foreground="{ThemeResource DriftSecondaryTextBrush}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="SiteRowHost" x:FieldModifier="internal" Grid.Column="1" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource DriftPopoverFaintTextBrush}" VerticalAlignment="Center" />
+                    </Grid>
+                </Button>
+            </StackPanel>
+
+            <!-- One step in: the site and what its padlock means, its permissions, and clearing what it stores. -->
+            <StackPanel x:Name="SiteInfoDetails" x:FieldModifier="internal" Visibility="Collapsed">
+                <Grid ColumnSpacing="6" Margin="6,8,14,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="SiteInfoBackButton" x:FieldModifier="internal" Style="{StaticResource PopoverGhostButtonStyle}"
+                            Width="30" Height="30" VerticalAlignment="Center" Click="{x:Bind Owner.SiteInfoBack_Click}"
+                            AutomationProperties.Name="Back" ToolTipService.ToolTip="Back">
+                        <FontIcon Glyph="&#xE72B;" FontSize="13" />
+                    </Button>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="SiteInfoHost" x:FieldModifier="internal" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="SiteInfoSecureText" x:FieldModifier="internal" FontSize="12" Foreground="{ThemeResource DriftSecondaryTextBrush}" />
+                    </StackPanel>
+                </Grid>
+                <TextBlock Text="Permissions" FontSize="12" Foreground="{ThemeResource DriftPopoverFaintTextBrush}" Margin="14,6,14,4" />
+                <StackPanel x:Name="SitePermissionList" x:FieldModifier="internal" Margin="14,0,8,0" />
+                <Border Height="1" Margin="14,8,14,0" Background="{ThemeResource DriftPopoverLineBrush}" />
+                <StackPanel Margin="6,6,6,8">
+                    <Button x:Name="ClearSiteDataButton" x:FieldModifier="internal" Style="{StaticResource PopoverGhostButtonStyle}"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="36" Padding="8,0"
+                            Click="{x:Bind Owner.ClearSiteData_Click}">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <FontIcon Glyph="&#xE74D;" FontSize="16" />
+                            <TextBlock Text="Clear cookies and site data" FontSize="13" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock x:Name="SiteDataText" x:FieldModifier="internal" FontSize="12" TextWrapping="Wrap" Margin="8,2,8,0"
+                               Foreground="{ThemeResource DriftSecondaryTextBrush}"
+                               Text="Signs you out of this site and clears what it has stored" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </TeachingTip>
     </Grid>
 </UserControl>

@@ -41,6 +41,7 @@ public sealed partial class MainWindow
     private void SetUpPageHandles()
     {
         SetUpPanes();
+        SetUpPageBars();
         // The loading bar gone, the dots it hid come back.
         LoadingBar.Gone += ShowPageFocus;
         foreach (var handle in _panes.Select(p => p.Handle))
@@ -392,7 +393,7 @@ public sealed partial class MainWindow
     {
         if (_pagePointer is not var (x, y) || handle.ActualWidth <= 0) return false;
         var at = BoundsOf(handle);
-        return x >= at.X - PillReach && x < at.X + at.Width + PillReach && y >= at.Y - PillReach && y < at.Y + at.Height + PillReach;
+        return x >= at.X - PillReach && x < at.X + at.Width + PillReach && y >= at.Y - PillReach && y < ReachBottom(at, PillReach);
     }
 
     /// <summary>The pointer within reach of the handle's middle (where it rests).</summary>
@@ -400,9 +401,18 @@ public sealed partial class MainWindow
     {
         if (_pagePointer is not var (x, y) || handle.ActualWidth <= 0) return false;
         var at = BoundsOf(handle);
+        if (y >= ReachBottom(at, HandleNear)) return false;
         var (dx, dy) = (x - (at.X + at.Width / 2), y - (at.Y + at.Height / 2));
         return dx * dx + dy * dy <= HandleNear * HandleNear;
     }
+
+    /// <summary>
+    /// How far down a handle's reach goes: <paramref name="reach"/> below it, or with the bars on the pages only to its
+    /// own bottom, since below it is the bar's address, centred under it: on its way to the address, the pointer opened
+    /// the page's buttons over it ("this thing now triggers wrongly", 2026-12-07).
+    /// </summary>
+    private static double ReachBottom(Windows.Foundation.Rect handle, double reach) =>
+        handle.Y + handle.Height + (PageBarsShown ? 0 : reach);
 
     /// <summary>A page's spring making room, stepped alongside the compositor's, so letting go knows where it's got to.</summary>
     private void FollowRoomSpring(int pane, double to)

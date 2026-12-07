@@ -65,4 +65,23 @@ public class AutoPipTests
         // still playing. Taken for Back to tab, the two tabs pulled you back and forth between them.
         Assert.False(AutoPip.WentBackToTab(stillPlaying: true, takenByAnother: true));
     }
+
+    [Fact]
+    public void Turned_off_for_a_site_it_is_off_for_all_its_pages_with_or_without_www()
+    {
+        string[] off = ["youtube.com"];
+        Assert.True(AutoPip.IsOffFor(off, "https://www.youtube.com/watch?v=1"));
+        Assert.True(AutoPip.IsOffFor(off, "https://YouTube.com/"));
+        Assert.False(AutoPip.IsOffFor(off, "https://music.youtube.com/"));
+        Assert.False(AutoPip.IsOffFor(off, "https://vimeo.com/1"));
+    }
+
+    [Fact]
+    public void Only_web_pages_have_a_site_to_turn_it_off_for()
+    {
+        Assert.Equal("example.com", AutoPip.SiteOf("https://www.example.com/a"));
+        Assert.Null(AutoPip.SiteOf("file:///C:/a.html"));
+        Assert.Null(AutoPip.SiteOf("about:blank"));
+        Assert.False(AutoPip.IsOffFor(["example.com"], "file:///C:/a.html"));
+    }
 }

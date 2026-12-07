@@ -145,8 +145,9 @@ public sealed partial class MainWindow : Window
                 }).observe({ type: 'paint', buffered: true });
               } catch { }
             __PIP__
+            __COLOR__
             })();
-            """.Replace("__PIP__", PipScript() + MediaScript() + OutlookPushScript() + GooglePushScript() + SwipeScript()).Replace("__TOKEN__", ShortcutToken).Replace("__KEYS__", keys);
+            """.Replace("__COLOR__", PageColorScript()).Replace("__PIP__", PipScript() + MediaScript() + OutlookPushScript() + GooglePushScript() + SwipeScript()).Replace("__TOKEN__", ShortcutToken).Replace("__KEYS__", keys);
     }
 
     // Each view's copy of the script, so it can be swapped when shortcuts change.
@@ -815,7 +816,7 @@ public sealed partial class MainWindow : Window
             _startingViews.Remove(view);
         }
         if (tab.View != view) return;
-        RoundCorners(view, 5);
+        RoundCorners(view);
         RevealWhenLoaded(view);
         view.IsHitTestVisible = true;
         WireTab(tab);
@@ -1091,6 +1092,7 @@ public sealed partial class MainWindow : Window
             tab.Title = string.IsNullOrWhiteSpace(core.DocumentTitle) ? DisplayUrl(core.Source) : LiveTitle(tab, core.DocumentTitle);
             if (!_private) History.SetTitle(EngineOf(tab).Id, core.Source, core.DocumentTitle);
             if (tab == _active) UpdateChrome();
+            else ShowPageBarOf(tab);
         };
         if (!_private) RecordHistory(core, () => EngineOf(tab).Id);
         // Its back and forward list, kept up for when it's closed, saved or unloaded (TabHistory).
@@ -1109,6 +1111,7 @@ public sealed partial class MainWindow : Window
             var before = tab.LastUrl;
             tab.LastUrl = TabHistory.Real(core.Source);
             if (tab == _active) UpdateChrome();
+            else ShowPageBarOf(tab);
             SaveSessionSoon();
             NoteLivePage(before, core.Source);
         };
@@ -1124,7 +1127,7 @@ public sealed partial class MainWindow : Window
         {
             if (Uri.TryCreate(e.RequestUri, UriKind.Absolute, out var bad)) tab.CertificateErrorHost = bad.Host;
         };
-        core.HistoryChanged += (_, _) => { if (tab == _active) UpdateChrome(); };
+        core.HistoryChanged += (_, _) => { if (tab == _active) UpdateChrome(); else ShowPageBarOf(tab); };
         core.WebMessageReceived += (_, e) => OnWebMessage(e, tab);
         core.ContextMenuRequested += (_, e) =>
         {
@@ -1545,6 +1548,10 @@ public sealed partial class MainWindow : Window
         var (view, ready) = TakeSparePeekView(EngineOf(owner));
         _peekView = view;
         _peekZoom = 1;
+        // Its bar (PageBars.cs) starts in the card's colour, loading, till its page says otherwise.
+        _peekColor = null;
+        _peekLoading = true;
+        ShowPeekBar();
 
         try
         {
@@ -1564,7 +1571,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        RoundCorners(view, 5);
+        RoundCorners(view);
         var revealNow = RevealWhenLoaded(view, PeekCover);
         var core = view.CoreWebView2;
         // Shown as soon as the page has drawn something, rather than once its whole document has parsed.
@@ -1587,6 +1594,12 @@ public sealed partial class MainWindow : Window
             core.DOMContentLoaded += (_, _) => PeekTrace("dom content loaded");
             core.NavigationCompleted += (_, _) => PeekTrace("navigation completed");
         }
+        // Its bar follows its page, as a tab's does.
+        core.SourceChanged += (_, _) => { if (_peekView == view) ShowPeekBar(); };
+        core.DocumentTitleChanged += (_, _) => { if (_peekView == view) ShowPeekBar(); };
+        core.HistoryChanged += (_, _) => { if (_peekView == view) ShowPeekBar(); };
+        core.NavigationStarting += (_, _) => { if (_peekView == view) { _peekLoading = true; ShowPeekBar(); } };
+        core.NavigationCompleted += (_, _) => { if (_peekView == view) { _peekLoading = false; ShowPeekBar(); } };
         core.FaviconChanged += async (_, _) =>
         {
             var icon = await LoadFaviconAsync(core, remember: !_private);
@@ -1913,6 +1926,7 @@ public sealed partial class MainWindow : Window
         PeekLayer.Visibility = Visibility.Visible;
         PeekPageFrame.Visibility = Visibility.Visible;
         PeekToSplitButton.Visibility = CanSplitWithPeek(_peekOwner) ? Visibility.Visible : Visibility.Collapsed;
+        ShowPeekBar();
         // The frame draws the border while the page is shrunk; the page's own would be soft.
         // This local value hides the style's border until HidePeekLayer clears it.
         foreach (var pane in _panes) pane.Face.BorderBrush = null;
@@ -2085,7 +2099,8 @@ public sealed partial class MainWindow : Window
             UnstagePicture();
             PeekCardTint.Background = null;
             PeekControls.IsHitTestVisible = true;
-            PeekControls.Visibility = Visibility.Visible;
+            // With the bars, Peek's buttons are on its bar (PageBars.cs).
+            PeekControls.Visibility = PageBarsShown ? Visibility.Collapsed : Visibility.Visible;
             PeekCard.Caster.Visibility = Visibility.Visible;
             PeekCard.Caster.Opacity = 1;
             if (!revealed) view.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(150) };
@@ -2324,7 +2339,7 @@ public sealed partial class MainWindow : Window
     private Task<FrozenPage?>? _freezePicture;
     private long? _freezeTakenAt;
 
-    private void PeekToTab_PointerEntered(object sender, PointerRoutedEventArgs e)
+    internal void PeekToTab_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
         if (_peekExpanding || _peekView is not { CoreWebView2: { } core } view || view.Opacity <= 0) return;
         if (PeekFreeze.IsFresh(_freezeTakenAt, Environment.TickCount64)) return;
@@ -2590,13 +2605,15 @@ public sealed partial class MainWindow : Window
         // Not hidden on the way: a hidden view drops what it's drawn and comes back blank for a moment.
         PeekWebHost.Children.Remove(view);
         WebHost.Children.Add(view);
-        SetCornerRadius(view, 5);
+        ReshapeClip(view);
         var tab = new BrowserTab(view, TabPlace.Regular)
         {
             Title = string.IsNullOrWhiteSpace(core.DocumentTitle) ? DisplayUrl(core.Source) : core.DocumentTitle,
             LastUrl = core.Source,
             Favicon = favicon,
             Zoom = _peekZoom,
+            // And its colour, for its bar (PageBars.cs): the page only says it again when it changes.
+            PageColor = _peekColor,
         };
         CollectionFor(TabPlace.Regular).Add(tab);
         view.IsHitTestVisible = true;
@@ -2628,6 +2645,7 @@ public sealed partial class MainWindow : Window
         ShowSiteSecurity();
         ShowZoomChip();
         ShowCrash();
+        ShowPageBars();
     }
 
     // ───────────────────────── Input ─────────────────────────
@@ -2686,6 +2704,14 @@ public sealed partial class MainWindow : Window
         if (command.StartsWith("zoom:", StringComparison.Ordinal))
         {
             OnZoomMessage(source, command["zoom:".Length..]);
+            return;
+        }
+
+        // The colour along the page's top, for the bar over it (PageBars.cs).
+        if (command.StartsWith("color:", StringComparison.Ordinal))
+        {
+            if (source is not null) OnPageColor(source, command["color:".Length..]);
+            else OnPeekColor(command["color:".Length..]);
             return;
         }
 
@@ -2800,6 +2826,8 @@ public sealed partial class MainWindow : Window
         ShowNewTabHint();
         // Split View pages one under another or side by side (Settings › Tabs): every split's row, at once.
         PlaceSplitCards();
+        // Back, forward and the address in the sidebar or above each page (Settings › General).
+        if (PageBarsShown != _pageBarsApplied) ApplyPageBarLayout();
         // Pages loaded from now on keep the new shortcuts from the page too; pages already open
         // pass them on anyway (InputScript), only without holding them back from the page.
         foreach (var view in AllTabs.Select(t => t.View).Append(_peekView).Append(_sparePeekView))
@@ -3209,11 +3237,12 @@ public sealed partial class MainWindow : Window
 
     private enum SiteSecurity { None, Secure, Local, NotSecure, BadCertificate }
 
-    private SiteSecurity SecurityOf(Uri? uri)
+    private SiteSecurity SecurityOf(Uri? uri, BrowserTab? tab = null)
     {
+        tab ??= _active;
         if (uri is null) return SiteSecurity.None;
         if (uri.Scheme == Uri.UriSchemeHttps)
-            return string.Equals(_active?.CertificateErrorHost, uri.Host, StringComparison.OrdinalIgnoreCase)
+            return string.Equals(tab?.CertificateErrorHost, uri.Host, StringComparison.OrdinalIgnoreCase)
                 ? SiteSecurity.BadCertificate : SiteSecurity.Secure;
         if (uri.Scheme == Uri.UriSchemeHttp) return uri.IsLoopback ? SiteSecurity.Local : SiteSecurity.NotSecure;
         return SiteSecurity.None;
@@ -3267,11 +3296,12 @@ public sealed partial class MainWindow : Window
     };
 
     /// <summary>The padlock opens site settings, below it.</summary>
-    internal void SiteSecurity_Click(object sender, RoutedEventArgs e) =>
-        AddressBar.SiteInfoFlyout.ShowAt(AddressBar.SiteSecurityButton, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions
-        {
-            Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft,
-        });
+    internal void SiteSecurity_Click(object sender, RoutedEventArgs e)
+    {
+        _siteInfoBar = null;
+        _siteInfoOpener = AddressBar.SiteSecurityButton;
+        OpenSiteInfo(AddressBar.SiteSecurityButton);
+    }
 
     private static readonly string LinkGlyph = ((char)0xE71B).ToString();
     private static readonly string CopiedGlyph = ((char)0xE73E).ToString();
@@ -3369,20 +3399,6 @@ public sealed partial class MainWindow : Window
 
     internal void SiteInfoButton_FocusChanged(object sender, RoutedEventArgs e) => ShowSiteSettingsButton();
 
-    internal void SiteInfo_Opened(object? sender, object e)
-    {
-        _siteInfoOpen = true;
-        SidebarMenu_Opened(sender, e);
-        ShowSiteSettingsButton();
-    }
-
-    internal void SiteInfo_Closed(object? sender, object e)
-    {
-        _siteInfoOpen = false;
-        SidebarMenu_Closed(sender, e);
-        ShowSiteSettingsButton();
-    }
-
     // The permissions always listed in site info, so they can be set before a site asks. Others show
     // once a site has one set.
     private static readonly (CoreWebView2PermissionKind Kind, string Name)[] MainPermissions =
@@ -3417,9 +3433,12 @@ public sealed partial class MainWindow : Window
         if (uri is null || core is null) return;
         var origin = uri.GetLeftPart(UriPartial.Authority);
 
-        AddressBar.SiteInfoHost.Text = uri.Host.StartsWith("www.") ? uri.Host[4..] : uri.Host;
+        // Always opens on its first view (SiteInfo.cs).
+        ShowSiteInfoView(details: false, animate: false);
+        var host = uri.Host.StartsWith("www.") ? uri.Host[4..] : uri.Host;
+        AddressBar.SiteInfoHost.Text = AddressBar.SiteRowHost.Text = host;
         var security = SecurityOf(uri);
-        AddressBar.SiteInfoSecureGlyph.Glyph = security switch
+        AddressBar.SiteRowGlyph.Glyph = security switch
         {
             SiteSecurity.Secure => LockGlyph,
             SiteSecurity.Local => InfoGlyph,
@@ -3428,8 +3447,12 @@ public sealed partial class MainWindow : Window
         var secureText = SecurityText(security);
         AddressBar.SiteInfoSecureText.Text = secureText ?? "";
         AddressBar.SiteInfoSecureText.Visibility = secureText is null ? Visibility.Collapsed : Visibility.Visible;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(AddressBar.SiteDetailsButton,
+            secureText is null ? $"{host}, site settings" : $"{host}, {secureText}, site settings");
         AddressBar.SiteDataText.Text = "Signs you out of this site and clears what it has stored";
         ShowSiteAdBlock(uri);
+        ShowSitePip(uri);
+        ShowSiteZoom();
         AddressBar.ClearSiteDataButton.IsEnabled = true;
 
         AddressBar.SitePermissionList.Children.Clear();
@@ -3444,33 +3467,80 @@ public sealed partial class MainWindow : Window
             AddressBar.SitePermissionList.Children.Add(PermissionRow(core.Profile, origin, kind, here.TryGetValue(kind, out var state) ? state : CoreWebView2PermissionState.Default));
     }
 
-    /// <summary>A permission and its setting for the site: ask (the default), allow or block.</summary>
+    private static string PermissionGlyph(CoreWebView2PermissionKind kind) => kind switch
+    {
+        CoreWebView2PermissionKind.Camera => "\uE714",
+        CoreWebView2PermissionKind.Microphone => "\uE720",
+        CoreWebView2PermissionKind.Geolocation => "\uE707",
+        CoreWebView2PermissionKind.Notifications => "\uEA8F",
+        _ => "\uE713",
+    };
+
+    private static readonly string[] PermissionStates = ["Ask", "Allow", "Block"];
+
+    /// <summary>
+    /// A permission and its setting for the site: ask (the default), allow or block, as a row: its icon, its name, and
+    /// the setting as a word with a chevron, which opens a menu of the three. No colour on the word: it says it.
+    /// </summary>
     private static Grid PermissionRow(CoreWebView2Profile profile, string origin, CoreWebView2PermissionKind kind, CoreWebView2PermissionState state)
     {
-        var row = new Grid { ColumnSpacing = 8 };
+        var row = new Grid { ColumnSpacing = 10, MinHeight = 36 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.Children.Add(new TextBlock { Text = PermissionName(kind), FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
-        var choice = new ComboBox { Width = 110, FontSize = 13, ItemsSource = new[] { "Ask", "Allow", "Block" } };
-        choice.SelectedIndex = state switch
+        row.Children.Add(new FontIcon { Glyph = PermissionGlyph(kind), FontSize = 16, VerticalAlignment = VerticalAlignment.Center });
+        var name = new TextBlock { Text = PermissionName(kind), FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        Grid.SetColumn(name, 1);
+        row.Children.Add(name);
+
+        var chosen = state switch
         {
             CoreWebView2PermissionState.Allow => 1,
             CoreWebView2PermissionState.Deny => 2,
             _ => 0,
         };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(choice, PermissionName(kind));
-        choice.SelectionChanged += async (_, _) =>
+        var word = new TextBlock { FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)Application.Current.Resources["DriftSecondaryTextBrush"] };
+        var choice = new Button
         {
-            var chosen = choice.SelectedIndex switch
+            Style = (Style)Application.Current.Resources["PopoverGhostButtonStyle"],
+            Height = 30,
+            Padding = new Thickness(8, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Content = new StackPanel
             {
-                1 => CoreWebView2PermissionState.Allow,
-                2 => CoreWebView2PermissionState.Deny,
-                _ => CoreWebView2PermissionState.Default,
-            };
-            try { await profile.SetPermissionStateAsync(kind, origin, chosen); }
-            catch { }
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                Children = { word, new FontIcon { Glyph = "\uE70D", FontSize = 10, VerticalAlignment = VerticalAlignment.Center, Foreground = word.Foreground } },
+            },
         };
-        Grid.SetColumn(choice, 1);
+        var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
+        void Show()
+        {
+            word.Text = PermissionStates[chosen];
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(choice, $"{PermissionName(kind)}: {PermissionStates[chosen]}");
+        }
+        for (var i = 0; i < PermissionStates.Length; i++)
+        {
+            var index = i;
+            var item = new RadioMenuFlyoutItem { Text = PermissionStates[i], GroupName = "permission-" + kind, IsChecked = i == chosen };
+            item.Click += async (_, _) =>
+            {
+                chosen = index;
+                Show();
+                var to = index switch
+                {
+                    1 => CoreWebView2PermissionState.Allow,
+                    2 => CoreWebView2PermissionState.Deny,
+                    _ => CoreWebView2PermissionState.Default,
+                };
+                try { await profile.SetPermissionStateAsync(kind, origin, to); }
+                catch { }
+            };
+            menu.Items.Add(item);
+        }
+        choice.Flyout = menu;
+        Show();
+        Grid.SetColumn(choice, 2);
         row.Children.Add(choice);
         return row;
     }
@@ -3693,6 +3763,7 @@ public sealed partial class MainWindow : Window
             if (e.Cancel) return;
             tab.Load.Started(e.NavigationId);
             if (tab == _active) ShowLoadButton(animate: true);
+            else ShowPageBarOf(tab);
             WatchSignIn(tab, e);
         };
         // The new page has come: the loading bar goes from waiting to drawing it.
@@ -3700,12 +3771,14 @@ public sealed partial class MainWindow : Window
         {
             tab.Load.Committed();
             if (tab == _active) ShowLoadButton(animate: true);
+            else ShowPageBarOf(tab);
         };
         WatchSignInRequests(tab, core);
         core.NavigationCompleted += (_, e) =>
         {
             tab.Load.Finished(e.NavigationId);
             if (tab == _active) ShowLoadButton(animate: true);
+            else ShowPageBarOf(tab);
         };
     }
 
@@ -3733,6 +3806,7 @@ public sealed partial class MainWindow : Window
         var name = loading ? "Stop loading" : "Reload";
         ToolTipService.SetToolTip(Toolbar.ReloadButton, name);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Toolbar.ReloadButton, name);
+        ShowPageBars();
     }
     internal void NewTab_Click(object sender, RoutedEventArgs e) => OpenCommandBar(newTab: true, animate: true);
     internal void Reopen_Click(object sender, RoutedEventArgs e) => ReopenClosedTab();
@@ -4205,9 +4279,9 @@ public sealed partial class MainWindow : Window
     }
 
     private void PeekPageFrame_Tapped(object sender, TappedRoutedEventArgs e) => ClosePeek(animate: true);
-    private void PeekClose_Click(object sender, RoutedEventArgs e) => ClosePeek(animate: true);
-    private void PeekToTab_Click(object sender, RoutedEventArgs e) => PromotePeekToTab();
-    private void PeekToSplit_Click(object sender, RoutedEventArgs e) => PromotePeekToTab(split: true);
+    internal void PeekClose_Click(object sender, RoutedEventArgs e) => ClosePeek(animate: true);
+    internal void PeekToTab_Click(object sender, RoutedEventArgs e) => PromotePeekToTab();
+    internal void PeekToSplit_Click(object sender, RoutedEventArgs e) => PromotePeekToTab(split: true);
 
     // The close button on a tab row only shows while the row is hovered.
     internal void TabRow_PointerEntered(object sender, PointerRoutedEventArgs e)
@@ -4263,7 +4337,7 @@ public sealed partial class MainWindow : Window
         SetSidebarWidth(ClosedWidth);
         var width = new GridLength(hidden ? 0 : SidebarWidth);
         SidebarColumn.Width = width;
-        PageArea.Margin = hidden ? new Thickness(8) : new Thickness(0, 8, 8, 8);
+        ApplyPageInset();
 
         // Floating, the sidebar is a card inset FloatingInset from the window's edges, level with the
         // page's top and bottom. The sidebar itself runs out to the window's left, top and bottom edges
@@ -4503,15 +4577,35 @@ public sealed partial class MainWindow : Window
     /// or clip never reaches, so pages painted square corners over the rounded cards.
     /// Clipping that visual directly rounds the page itself.
     /// </summary>
-    /// <param name="radius">The card's corner radius minus its 1px border.</param>
-    /// <summary>A view already rounded (RoundCorners) gets another radius: Peek's page becoming a tab's.</summary>
-    private static void SetCornerRadius(WebView2 view, float radius)
+    /// <summary>A view already rounded (RoundCorners) that's moved (Peek's page becoming a tab's, full screen) or whose card's corners changed.</summary>
+    private void ReshapeClip(WebView2 view)
     {
         if (ElementCompositionPreview.GetElementChildVisual(view) is { Clip: CompositionGeometricClip { Geometry: CompositionRoundedRectangleGeometry geometry } })
-            geometry.CornerRadius = new Vector2(radius);
+            ShapeClip(view, geometry);
     }
 
-    private static void RoundCorners(WebView2 view, float radius)
+    /// <summary>
+    /// The page's corners as its card's, inside its 1px border: square in full screen, Peek's card's (6) in Peek,
+    /// else the window's cards' (PageCorner). Under its bar (PageBars.cs) a page's top corners are square, the bar's
+    /// above them: the clip reaches up past the view by its radius, so only its bottom corners round.
+    /// </summary>
+    private void ShapeClip(WebView2 view, CompositionRoundedRectangleGeometry geometry)
+    {
+        var radius = view.Parent == FullScreenHost ? 0f : view.Parent == PeekWebHost ? 5f : (float)PageCorner - 1;
+        geometry.CornerRadius = new Vector2(radius);
+        var top = PageBarsShown ? radius : 0;
+        geometry.Offset = new Vector2(0, -top);
+        geometry.Size = view.ActualSize + new Vector2(0, top);
+    }
+
+    /// <summary>Every page's corners again, for the bar coming or going.</summary>
+    private void ReshapePageClips()
+    {
+        foreach (var view in AllTabs.Select(t => t.View).Append(_peekView).OfType<WebView2>())
+            ReshapeClip(view);
+    }
+
+    private void RoundCorners(WebView2 view)
     {
         void Apply()
         {
@@ -4519,10 +4613,9 @@ public sealed partial class MainWindow : Window
             if (visual.Clip is not CompositionGeometricClip { Geometry: CompositionRoundedRectangleGeometry geometry })
             {
                 geometry = visual.Compositor.CreateRoundedRectangleGeometry();
-                geometry.CornerRadius = new Vector2(radius);
                 visual.Clip = visual.Compositor.CreateGeometricClip(geometry);
             }
-            geometry.Size = view.ActualSize;
+            ShapeClip(view, geometry);
         }
 
         Apply();
@@ -4680,6 +4773,8 @@ public sealed partial class MainWindow : Window
         // Floating sidebar: its top row isn't always there, and the left edge is the hot zone.
         // (Not with the library over it.)
         if (!_sidebarHidden && !Library.Panel.IsHitTestVisible) rects.Add(BoundsOf(Toolbar.TitleDragSpacer));
+        // Each page's bar, past its address (PageBars.cs).
+        rects.AddRange(PageBarDragAreas());
         // The window buttons, while they're down, are buttons; Peek's grabber, while it's open, a grabber;
         // a split page's handle, where it reaches up into the gap above the page, a handle.
         foreach (var hole in new[] { CaptionBarArea, PeekGrabberArea }.Concat(PageHandleAreas().Select(a => (Area?)a)))
@@ -4691,6 +4786,7 @@ public sealed partial class MainWindow : Window
         // The command bar's layer covers the window, and a click anywhere outside it closes it. A page in full screen
         // covers it too, and takes every click.
         if (_commandBarOpen || _fullScreenView is not null) rects.Clear();
+        if (Tracing) PeekTrace("drag rects: " + string.Join("  ", rects.Select(r => $"{r.X:0},{r.Y:0} {r.Width:0}x{r.Height:0}")));
 
         var scale = Root.XamlRoot.RasterizationScale;
         var pixels = rects

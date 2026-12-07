@@ -125,6 +125,8 @@ internal sealed class SettingsData
 
     /// <summary>Leaving a tab with a video playing floats it in its own window (Pip.cs).</summary>
     public bool AutoPictureInPicture { get; set; } = true;
+    /// <summary>Sites (host, no www.) it's turned off for, from site settings' switch (SiteInfo.cs).</summary>
+    public List<string> AutoPipOffSites { get; set; } = new();
     /// <summary>
     /// A link you open in a new tab (right-click › Open link in new tab, Ctrl+click, middle-click, a
     /// bookmark's Open in new tab) comes to the front; off, it opens behind (MainWindow.OpenLinkInNewTab).
@@ -143,6 +145,11 @@ internal sealed class SettingsData
     /// (Split.cs LayOutSplitRow).
     /// </summary>
     public bool SplitPagesSideBySide { get; set; }
+    /// <summary>
+    /// Back, forward and the address in a bar on top of each page, as Dia's sidebar layout has them, instead of at the
+    /// sidebar's top (PageBars.cs). The sidebar keeps its menu.
+    /// </summary>
+    public bool PageBars { get; set; }
     /// <summary>
     /// The Profile you're on named above its tabs, as Arc names its Spaces (Profiles.cs); hidden from its menu. Saved as
     /// "ShowSpaceHeader", as Profiles were once called.

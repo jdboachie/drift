@@ -36,4 +36,14 @@ public class PageZoomTests
         Assert.True(PageZoom.IsZoomed(0.9));
         Assert.True(PageZoom.IsZoomed(1.1));
     }
+
+    [Fact]
+    public void Zoom_out_stops_at_25_percent_and_zoom_in_at_500_as_Chromium_does()
+    {
+        Assert.False(PageZoom.CanZoomOut(0.25));
+        Assert.True(PageZoom.CanZoomOut(0.33));
+        Assert.True(PageZoom.CanZoomIn(4));
+        Assert.False(PageZoom.CanZoomIn(5));
+        Assert.True(PageZoom.CanZoomOut(1) && PageZoom.CanZoomIn(1));
+    }
 }

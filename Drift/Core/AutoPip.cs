@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Drift;
 
@@ -55,4 +57,15 @@ public static class AutoPip
     /// another tab's video took the window (there's only one), which leaves this one playing too.
     /// </summary>
     public static bool WentBackToTab(bool stillPlaying, bool takenByAnother) => stillPlaying && !takenByAnother;
+
+    /// <summary>The site a page's switch in site settings is for: its host, without www.; none for a page that isn't on the web.</summary>
+    public static string? SiteOf(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || uri.Host.Length == 0) return null;
+        return uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.Host[4..] : uri.Host;
+    }
+
+    /// <summary>Turned off for the page's site in site settings (Settings' AutoPipOffSites).</summary>
+    public static bool IsOffFor(IEnumerable<string> offSites, string? url) =>
+        SiteOf(url) is { } site && offSites.Any(s => string.Equals(s, site, StringComparison.OrdinalIgnoreCase));
 }

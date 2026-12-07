@@ -102,6 +102,49 @@
                                 <ToggleSwitch x:Name="AdBlockToggle" Toggled="AdBlockToggle_Toggled" />
                             </local:SettingsRow>
                         </local:SettingsGroup>
+                        <!-- Where back, forward and the address sit: the sidebar's top, or a bar on top of each page, as
+                             Dia's sidebar layout has them (PageBars.cs). Pictures of the window: the sidebar's tabs, and
+                             the page beside them. -->
+                        <StackPanel Spacing="12" Margin="0,12,0,0">
+                            <TextBlock Text="Layout" Style="{StaticResource SettingsCaptionStyle}" />
+                            <local:SettingsGroup>
+                                <local:SettingsRow Header="Show back, forward and the address">
+                                    <StackPanel Orientation="Horizontal" Spacing="16" Margin="0,4">
+                                        <local:PictureChoice x:Name="BarsInSidebarChoice" Label="In the sidebar" GroupName="PageBars" Picked="PageBarsChoice_Picked">
+                                            <Grid ColumnSpacing="4">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="22" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Spacing="3">
+                                                    <Border Style="{StaticResource PictureGroupTabStyle}" />
+                                                    <Border Style="{StaticResource PictureTabStyle}" Margin="0,3,0,0" />
+                                                    <Border Style="{StaticResource PictureTabStyle}" Width="16" HorizontalAlignment="Left" />
+                                                    <Border Style="{StaticResource PictureTabStyle}" Width="19" HorizontalAlignment="Left" />
+                                                </StackPanel>
+                                                <Border Grid.Column="1" Style="{StaticResource PictureGroupStyle}" />
+                                            </Grid>
+                                        </local:PictureChoice>
+                                        <local:PictureChoice x:Name="BarsOnPageChoice" Label="Above the page" GroupName="PageBars" Picked="PageBarsChoice_Picked">
+                                            <Grid ColumnSpacing="4">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="22" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Spacing="3" Margin="0,8,0,0">
+                                                    <Border Style="{StaticResource PictureTabStyle}" />
+                                                    <Border Style="{StaticResource PictureTabStyle}" Width="16" HorizontalAlignment="Left" />
+                                                    <Border Style="{StaticResource PictureTabStyle}" Width="19" HorizontalAlignment="Left" />
+                                                </StackPanel>
+                                                <Border Grid.Column="1" Style="{StaticResource PictureGroupStyle}">
+                                                    <Border Style="{StaticResource PictureGroupTabStyle}" VerticalAlignment="Top" />
+                                                </Border>
+                                            </Grid>
+                                        </local:PictureChoice>
+                                    </StackPanel>
+                                </local:SettingsRow>
+                            </local:SettingsGroup>
+                        </StackPanel>
                         <!-- Downloads: where they're saved, and how long they stay in the list. -->
                         <StackPanel Spacing="12" Margin="0,12,0,0">
                             <TextBlock Text="Downloads" Style="{StaticResource SettingsCaptionStyle}" />

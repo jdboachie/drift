@@ -522,6 +522,7 @@ public sealed partial class MainWindow
             _gaps[g].Divider.Visibility = used ? Visibility.Visible : Visibility.Collapsed;
         }
         ShowPageHandles();
+        ShowPageBars();
     }
 
     /// <summary>Where the page you're on starts, if it's in the shown split and not first: for it to slide back from there.</summary>

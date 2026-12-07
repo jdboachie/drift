@@ -1,0 +1,543 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Drift.Models;
+using Microsoft.UI;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
+
+namespace Drift;
+
+/// <summary>
+/// Back, forward and the address on top of each page, as Dia's sidebar layout has them (Settings › General): a bar
+/// (Views/PageBarView.xaml) at the top of each page's card, a split's pages each with their own. The bar takes the page's
+/// own colour, which the page reports as it draws and scrolls (PageColorScript), a sticky header's included, and the
+/// theme and greys that read over it (Core/PageBar.cs). The sidebar keeps only its menu at its top. The first page's bar
+/// has the sidebar toggle; the last page's, the window buttons, which then don't slide down from the top edge
+/// (CaptionBar.cs). Pressing anything on a split page's bar makes that page the one you're on first, as clicking into it
+/// does, so the address, Back and site settings are always the page's own.
+/// </summary>
+public sealed partial class MainWindow
+{
+    private PageBarView[] _pageBars = [];
+    // Peek's own bar, in its card (Dia's Peek has one), with its buttons at the end; its page's colour, and loading.
+    private PageBarView? _peekBar;
+    private uint? _peekColor;
+    private bool _peekLoading;
+    private const int PeekPane = -1;
+    // Which layout the window has now, so Settings changing something else doesn't lay it out again.
+    private bool _pageBarsApplied;
+    // The bar site settings was opened from, which keeps its buttons showing while it's open.
+    private PageBarView? _siteInfoBar;
+
+    private static bool PageBarsShown => Settings.Current.PageBars;
+
+    /// <summary>How far the page sits in from the window's edges: 4 with the bars, as Dia's page all but fills its window; else 8.</summary>
+    private static double PageInset => PageBarsShown ? 4 : 8;
+
+    /// <summary>Windows rounds the window's corners by 8.</summary>
+    private const double WindowCorner = 8;
+
+    /// <summary>
+    /// A page's card's corner radius: 6, or with the bars the window's corner less the inset (4), so a card's corner
+    /// that sits in the window's runs parallel to it ("the corner radii are not concentric", 2026-12-07). Peek's card,
+    /// floating over the page, keeps 6.
+    /// </summary>
+    private static double PageCorner => PageBarsShown ? WindowCorner - PageInset : 6;
+
+    /// <summary>The page's margin in the window, beside the sidebar or (hidden) on its own.</summary>
+    private void ApplyPageInset()
+    {
+        var inset = PageInset;
+        PageArea.Margin = _sidebarHidden ? new Thickness(inset) : new Thickness(0, inset, inset, inset);
+    }
+
+    /// <summary>One bar for each place a page can be (Split.cs's panes), each in its card when they're shown.</summary>
+    private void SetUpPageBars()
+    {
+        _pageBars = _panes.Select((_, i) => new PageBarView { Owner = this, Pane = i }).ToArray();
+        _peekBar = new PageBarView { Owner = this, Pane = PeekPane };
+        // Only its words and buttons: it isn't a tab, so its address opens nothing.
+        _peekBar.Address.IsHitTestVisible = false;
+        // The address moving moves what's left of the row to drag by.
+        foreach (var bar in _pageBars.Append(_peekBar!))
+            bar.Lane.Placed += (_, _) => DispatcherQueue.TryEnqueue(UpdateDragRegions);
+        // Maximize turns to Restore and back.
+        AppWindow.Changed += (_, change) =>
+        {
+            if (change.DidPresenterChange || change.DidSizeChange) ShowPageBars();
+        };
+        // The page's own colour stays; a page with none takes the card's, which follows light and dark mode.
+        Root.ActualThemeChanged += (_, _) => ShowPageBars();
+        ApplyPageBarLayout();
+    }
+
+    /// <summary>The bars in their cards and the sidebar's top row down to its menu, or both as they were.</summary>
+    private void ApplyPageBarLayout()
+    {
+        var shown = PageBarsShown;
+        _pageBarsApplied = shown;
+        for (var i = 0; i < _panes.Length && i < _pageBars.Length; i++)
+            _panes[i].Card.Bar = shown ? _pageBars[i] : null;
+        var sidebarRow = shown ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var button in new[] { Toolbar.SidebarToggleButton, Toolbar.BackButton, Toolbar.ForwardButton, Toolbar.ReloadButton })
+            button.Visibility = sidebarRow;
+        AddressBar.Visibility = sidebarRow;
+        ApplyPageInset();
+        // The menu on the line of the bar's buttons: the bar 40 high from the page's top (the inset down), the row 32
+        // from the sidebar's (6 down).
+        Toolbar.Margin = new Thickness(0, shown ? PageInset + 20 - 6 - 16 : 0, 0, 0);
+        // The gap above the page is too narrow for a split page's dots to hang in, so they sit on the bar's top; the
+        // loading bar stays in the gap, centred in it.
+        foreach (var pane in _panes) pane.Handle.Margin = new Thickness(0, shown ? -4 : -12, 0, 0);
+        LoadingBar.Margin = new Thickness(0, shown ? -4 : -6, 0, 0);
+        // Peek: its bar, or the round buttons beside it; its page's top corners square under the bar.
+        PeekCard.Bar = shown ? _peekBar : null;
+        PeekControls.Visibility = shown ? Visibility.Collapsed : Visibility.Visible;
+        var peekCorners = shown ? new CornerRadius(0, 0, 5, 5) : new CornerRadius(5);
+        PeekCardTint.CornerRadius = PeekCover.CornerRadius = PeekStill.CornerRadius = peekCorners;
+        // The cards' corners, and inside their border the bars' top corners: a square bar would paint over the card's.
+        var corner = PageCorner;
+        foreach (var pane in _panes) pane.Card.Face.CornerRadius = pane.Card.Caster.CornerRadius = new CornerRadius(corner);
+        foreach (var bar in _pageBars)
+        {
+            bar.Row.CornerRadius = new CornerRadius(corner - 1, corner - 1, 0, 0);
+            bar.WindowButtons.EndCorner = new CornerRadius(0, corner - 1, 0, 0);
+        }
+        if (_peekBar is not null) _peekBar.Row.CornerRadius = new CornerRadius(5, 5, 0, 0);
+        ReshapePageClips();
+        ShowPageBars();
+        UpdateDragRegions();
+    }
+
+    /// <summary>The tab whose page is in the <paramref name="pane"/>th place: a split's, or the tab in front.</summary>
+    private BrowserTab? PageTabAt(int pane) =>
+        pane < 0 ? null : _shownSplit is { } split ? (pane < split.Count ? split.Pages[pane] : null) : pane == 0 ? _active : null;
+
+    /// <summary>A shown page's bar, when something of its own changes (its title, loading) but it isn't the one you're on.</summary>
+    private void ShowPageBarOf(BrowserTab tab)
+    {
+        if (PageBarsShown && (tab == _active || _shownPages.Contains(tab))) ShowPageBars();
+    }
+
+    /// <summary>Every shown page's bar, from its own tab.</summary>
+    private void ShowPageBars()
+    {
+        if (!PageBarsShown || _pageBars.Length == 0) return;
+        var count = Math.Min(_shownSplit?.Count ?? 1, _pageBars.Length);
+        var maximized = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };
+        for (var i = 0; i < count; i++)
+            ShowPageBar(_pageBars[i], PageTabAt(i), first: i == 0, last: i == count - 1, maximized);
+        // What's left of each row to drag by moves with the address's length and the window buttons.
+        DispatcherQueue.TryEnqueue(UpdateDragRegions);
+    }
+
+    private void ShowPageBar(PageBarView bar, BrowserTab? tab, bool first, bool last, bool maximized)
+    {
+        var core = tab?.Crash == TabCrash.None ? tab.View.CoreWebView2 : null;
+
+        bar.SidebarToggleButton.Visibility = first ? Visibility.Visible : Visibility.Collapsed;
+        bar.WindowButtons.Visibility = last ? Visibility.Visible : Visibility.Collapsed;
+        if (last) bar.WindowButtons.ShowMaximized(maximized);
+
+        var security = SecurityOf(tab?.Crash == TabCrash.None && Uri.TryCreate(tab.Url, UriKind.Absolute, out var uri) ? uri : null, tab);
+        FillPageBar(bar, core, core?.Source ?? tab?.Url, tab?.Title, tab?.Load.IsLoading == true, tab?.PageColor, tab?.Zoom ?? 1, security);
+        bar.PrivateBadge.Visibility = _private ? Visibility.Visible : Visibility.Collapsed;
+        ShowPageBarTools(bar);
+        bar.Lane.InvalidateMeasure();
+    }
+
+    /// <summary>Peek's bar, from its page: as a page's, with its own buttons at the end instead of the window's.</summary>
+    private void ShowPeekBar()
+    {
+        if (!PageBarsShown || _peekBar is not { } bar) return;
+        var core = _peekView?.CoreWebView2;
+        bar.SidebarToggleButton.Visibility = Visibility.Collapsed;
+        bar.WindowButtons.Visibility = Visibility.Collapsed;
+        bar.PeekButtons.Visibility = Visibility.Visible;
+        bar.PeekSplitButton.Visibility = CanSplitWithPeek(_peekOwner) ? Visibility.Visible : Visibility.Collapsed;
+        var url = core?.Source is { Length: > 0 } source ? source : _peekPending?.AbsoluteUri;
+        var security = SecurityOf(Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri : null);
+        var title = core?.DocumentTitle is { Length: > 0 } t ? t : null;
+        FillPageBar(bar, core, url, title, _peekLoading, _peekColor, _peekZoom, security);
+        // Private shows on the page's own bar; copy link and site settings are a tab's.
+        bar.PrivateBadge.Visibility = Visibility.Collapsed;
+        bar.HasSite = false;
+        ShowPageBarTools(bar);
+        bar.Lane.InvalidateMeasure();
+    }
+
+    /// <summary>What a page's bar and Peek's share: Back and Forward, reload or stop, the colours, the address, zoom.</summary>
+    private void FillPageBar(PageBarView bar, Microsoft.Web.WebView2.Core.CoreWebView2? core, string? url, string? pageTitle,
+        bool loading, uint? color, double zoom, SiteSecurity security)
+    {
+        bar.BackButton.IsEnabled = core?.CanGoBack ?? false;
+        bar.ForwardButton.IsEnabled = core?.CanGoForward ?? false;
+        bar.ReloadButton.IsEnabled = core is not null;
+        bar.ReloadGlyph.Glyph = loading ? StopGlyphText : ReloadGlyphText;
+        var reload = loading ? "Stop loading" : "Reload";
+        ToolTipService.SetToolTip(bar.ReloadButton, reload);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bar.ReloadButton, reload);
+
+        // Its colours: the page's, or the card's till the page says.
+        var page = color ?? CardColor();
+        var inks = PageBar.InksFor(page);
+        bar.RequestedTheme = inks.Dark ? ElementTheme.Dark : ElementTheme.Light;
+        // At once, never faded: it changes as often as the page scrolls past a header, and the page under it changes at
+        // once, so a fade would show as a seam between the two.
+        bar.Fill.Color = ColorOf(page);
+        bar.TextBrush.Color = ColorOf(inks.Text);
+        bar.SecondaryBrush.Color = ColorOf(inks.Secondary);
+        bar.IconBrush.Color = ColorOf(inks.Icon);
+
+        // "site / title", as Dia has it; anything else as the sidebar's pill would show it. The whole URL shows only in
+        // the command bar, once the address is clicked, as Arc has it (a tooltip with it, then the URL in the bar's place
+        // on hover, were tried 2026-12-07).
+        var (site, title) = PageBar.Address(url, pageTitle);
+        if (site is not null)
+        {
+            bar.SiteRun.Text = site;
+            bar.SiteRun.Foreground = bar.TextBrush;
+            bar.TitleRun.Text = title is null ? "" : " / " + title;
+        }
+        else
+        {
+            var shown = DisplayUrl(url);
+            bar.SiteRun.Text = shown.Length > 0 ? shown : "Search or Enter URL";
+            bar.SiteRun.Foreground = shown.Length > 0 ? bar.TextBrush : bar.SecondaryBrush;
+            bar.TitleRun.Text = "";
+        }
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bar.Address, site ?? "Address");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(bar.Address, url is { Length: > 0 } && url != "about:blank" ? url : "");
+
+        // A warning before it, for a site that isn't secure; nothing for one that is, as Dia has it.
+        var warn = security is SiteSecurity.NotSecure or SiteSecurity.BadCertificate;
+        bar.WarningButton.Visibility = warn ? Visibility.Visible : Visibility.Collapsed;
+        if (warn)
+        {
+            var tip = SecurityText(security) ?? "Site settings";
+            ToolTipService.SetToolTip(bar.WarningButton, tip);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bar.WarningButton, tip + ", site settings");
+        }
+        bar.HasSite = security != SiteSecurity.None;
+
+        bar.ZoomChip.Visibility = PageZoom.IsZoomed(zoom) ? Visibility.Visible : Visibility.Collapsed;
+        if (!PageZoom.IsZoomed(zoom)) ShowZoomChipReset(bar.ZoomChip, false); // gone under the pointer, it gets no exit
+        if (PageZoom.IsZoomed(zoom))
+        {
+            var label = PageZoom.Label(zoom);
+            bar.ZoomText.Text = label;
+            ToolTipService.SetToolTip(bar.ZoomChip, "Reset zoom to 100%");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bar.ZoomChip, $"Zoom {label}, reset to 100%");
+        }
+    }
+
+    /// <summary>
+    /// Copy link and site settings, either side of the address: for a site, while the pointer's on the bar or its site
+    /// settings are open. Hidden, they keep their place (a site's page) so the address doesn't move as they come and go.
+    /// </summary>
+    private void ShowPageBarTools(PageBarView bar)
+    {
+        var shows = bar.HasSite && (bar.Hovered || (_siteInfoOpen && _siteInfoBar == bar));
+        foreach (var button in new[] { bar.CopyLinkButton, bar.SiteSettingsButton })
+        {
+            button.Visibility = bar.HasSite ? Visibility.Visible : Visibility.Collapsed;
+            button.Opacity = shows ? 1 : 0;
+            button.IsHitTestVisible = button.IsTabStop = shows;
+        }
+    }
+
+    /// <summary>The card's own colour (DriftPageBrush), for a page that hasn't said what its is.</summary>
+    private uint CardColor() =>
+        MainCard.Face.Background is SolidColorBrush { Color: var c } ? (uint)((c.R << 16) | (c.G << 8) | c.B) : 0xFFFFFF;
+
+    private static Windows.UI.Color ColorOf(uint rgb) =>
+        Windows.UI.Color.FromArgb(0xFF, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+
+    /// <summary>Peek's page says what colour its top is.</summary>
+    private void OnPeekColor(string css)
+    {
+        if (PageBar.ParseCssColor(css) is not { } rgb || rgb == _peekColor) return;
+        _peekColor = rgb;
+        ShowPeekBar();
+    }
+
+    /// <summary>The page says what colour its top is (PageColorScript).</summary>
+    private void OnPageColor(BrowserTab tab, string css)
+    {
+        if (PageBar.ParseCssColor(css) is not { } rgb || rgb == tab.PageColor) return;
+        tab.PageColor = rgb;
+        ShowPageBarOf(tab);
+    }
+
+    /// <summary>
+    /// The parts of each shown bar the window drags by: either side of the address, from the buttons before it, and to
+    /// the tools or window buttons after it (or the bar's end). Empty without the bars.
+    /// </summary>
+    private IEnumerable<Rect> PageBarDragAreas()
+    {
+        // Not under Peek's card, whose bar is all buttons and words; the page behind it is shrunk away meanwhile.
+        if (!PageBarsShown || _pageBars.Length == 0 || PeekLayer.Visibility == Visibility.Visible) yield break;
+        var count = Math.Min(_shownSplit?.Count ?? 1, _pageBars.Length);
+        for (var i = 0; i < count; i++)
+        {
+            var bar = _pageBars[i];
+            if (bar.XamlRoot is null || bar.ActualWidth <= 0) continue;
+            var row = BoundsOf(bar.Row);
+            var address = BoundsOf(bar.AddressGroup);
+            // Before it: from the reload button.
+            var reload = BoundsOf(bar.ReloadButton).Right;
+            if (address.Left > reload) yield return new Rect(reload, row.Top, address.Left - reload, row.Height);
+            // After it: to the tools at the end (or the window buttons, or the row's end, with no tools showing).
+            var start = address.Right;
+            var end = bar.WindowButtons.Visibility == Visibility.Visible ? BoundsOf(bar.WindowButtons).Left : row.Right;
+            if (bar.Tools.ActualWidth > 0) end = Math.Min(end, BoundsOf(bar.Tools).Left);
+            if (end > start) yield return new Rect(start, row.Top, end - start, row.Height);
+        }
+    }
+
+    // ── What's done in a bar ──
+
+    /// <summary>The bar something's in: walking up from a button, or from a menu to what it was opened on.</summary>
+    private static PageBarView? BarOf(object? sender)
+    {
+        var at = sender is FlyoutBase { Target: { } target } ? target : sender as DependencyObject;
+        while (at is not null and not PageBarView) at = VisualTreeHelper.GetParent(at);
+        return at as PageBarView;
+    }
+
+    /// <summary>The bar's page, made the one you're on, for what's done in its bar to act on it.</summary>
+    private BrowserTab? BringForward(object? sender)
+    {
+        if (BarOf(sender) is not { } bar || PageTabAt(bar.Pane) is not { } tab) return null;
+        if (tab != _active) Activate(tab);
+        return tab;
+    }
+
+    /// <summary>The bar is Peek's.</summary>
+    private static bool OnPeekBar(object? sender) => BarOf(sender) is { Pane: PeekPane };
+
+    internal void PageBarBack_Click(object sender, RoutedEventArgs e)
+    {
+        if (OnPeekBar(sender))
+        {
+            if (_peekView?.CoreWebView2 is { CanGoBack: true } peek) peek.GoBack();
+            return;
+        }
+        if (BringForward(sender) is not null) Back_Click(sender, e);
+    }
+
+    internal void PageBarForward_Click(object sender, RoutedEventArgs e)
+    {
+        if (OnPeekBar(sender))
+        {
+            if (_peekView?.CoreWebView2 is { CanGoForward: true } peek) peek.GoForward();
+            return;
+        }
+        if (BringForward(sender) is not null) Forward_Click(sender, e);
+    }
+
+    internal void PageBarReload_Click(object sender, RoutedEventArgs e)
+    {
+        if (OnPeekBar(sender))
+        {
+            if (_peekView?.CoreWebView2 is not { } peek) return;
+            if (_peekLoading) peek.Stop();
+            else peek.Reload();
+            return;
+        }
+        if (BringForward(sender) is not null) Reload_Click(sender, e);
+    }
+
+    // Peek's history isn't a tab's, so its Back and Forward have no list to hold open.
+    internal void PageBarBack_ContextRequested(UIElement sender, ContextRequestedEventArgs e)
+    {
+        if (OnPeekBar(sender))
+        {
+            e.Handled = true;
+            return;
+        }
+        BringForward(sender);
+        Back_ContextRequested(sender, e);
+    }
+
+    internal void PageBarForward_ContextRequested(UIElement sender, ContextRequestedEventArgs e)
+    {
+        if (OnPeekBar(sender))
+        {
+            e.Handled = true;
+            return;
+        }
+        BringForward(sender);
+        Forward_ContextRequested(sender, e);
+    }
+
+    /// <summary>The command bar on the page's address, as the sidebar's pill opens it; on a new tab, with no page.</summary>
+    internal void PageBarAddress_Click(object sender, RoutedEventArgs e)
+    {
+        BringForward(sender);
+        AddressPill_Click(sender, e);
+    }
+
+    internal void PageBarAddressMenu_Opening(object? sender, object e)
+    {
+        BringForward(sender);
+        var page = _active?.View.CoreWebView2?.Source;
+        var has = !string.IsNullOrEmpty(page) && page != "about:blank";
+        if (sender is MenuFlyout menu)
+            foreach (var item in menu.Items) item.IsEnabled = has;
+    }
+
+    internal void PageBarZoom_Click(object sender, RoutedEventArgs e)
+    {
+        if (OnPeekBar(sender)) return;
+        if (BringForward(sender) is not null) ResetZoom();
+    }
+
+    /// <summary>The page's address to the clipboard; the button shows a tick for a moment, as the pill's does.</summary>
+    internal void PageBarCopyLink_Click(object sender, RoutedEventArgs e)
+    {
+        if (BarOf(sender) is not { } bar || BringForward(sender) is null || !CopyCurrentLink()) return;
+        bar.CopyLinkGlyph.Glyph = CopiedGlyph;
+        ToolTipService.SetToolTip(bar.CopyLinkButton, "Copied");
+        var timer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromSeconds(1.5);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) =>
+        {
+            bar.CopyLinkGlyph.Glyph = LinkGlyph;
+            ToolTipService.SetToolTip(bar.CopyLinkButton, "Copy link");
+        };
+        timer.Start();
+    }
+
+    /// <summary>Site settings, the sidebar pill's own popover, its tail on the button pressed, as Arc's is.</summary>
+    internal void PageBarSiteSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement button || BarOf(sender) is not { } bar || BringForward(sender) is null) return;
+        _siteInfoBar = bar;
+        OpenSiteInfo(button);
+    }
+
+    /// <summary>
+    /// Which bar the pointer's on, from where it is (CaptionWatch_Tick, every 25ms): over the part of a bar that drags the
+    /// window, the bar gets no pointer events, and its tools showing and hiding moved that part under the pointer and back,
+    /// so they flickered (2026-12-07). The page's own bars only; Peek's has no tools.
+    /// </summary>
+    private void PageBarsPointerAt(Point? pointer)
+    {
+        if (!PageBarsShown || _pageBars.Length == 0) return;
+        var count = Math.Min(_shownSplit?.Count ?? 1, _pageBars.Length);
+        for (var i = 0; i < _pageBars.Length; i++)
+        {
+            var bar = _pageBars[i];
+            var on = false;
+            if (i < count && pointer is { } p && bar.XamlRoot is not null && bar.ActualWidth > 0 && PeekLayer.Visibility != Visibility.Visible)
+            {
+                var row = BoundsOf(bar.Row);
+                on = p.X >= row.Left && p.X < row.Right && p.Y >= row.Top && p.Y < row.Bottom;
+            }
+            if (on == bar.Hovered) continue;
+            bar.Hovered = on;
+            ShowPageBarTools(bar);
+        }
+    }
+
+    /// <summary>
+    /// Reports the colour along the page's top to the bar over it: what's drawn at the top edge's middle (a sticky
+    /// header's, once it's stuck there), else the page's own background: from its first paint, then whenever anything
+    /// could have changed it (the page changing, scrolling, resizing, an app's own navigation, coming back from the
+    /// back/forward cache), at most once a frame, and once a second while it's seen. Sent only when it changes, and
+    /// changes coming fast are held back till they settle (look). Until 2026-12-07 it looked only for 4 seconds after loading and on scrolling,
+    /// so a page that changed its colour later kept the old one till scrolled ("sometimes requires me to scroll first").
+    /// </summary>
+    private static string PageColorScript() => """
+        (() => {
+          // Any CSS colour (rgb, hex, oklch, lab, color()…) as rgb, by painting it on a pixel and reading it back; null
+          // unless it's all but opaque (0.9).
+          const pixel = document.createElement('canvas');
+          pixel.width = pixel.height = 1;
+          const paint = pixel.getContext('2d', { willReadFrequently: true });
+          const solid = (c) => {
+            if (!c || c === 'transparent' || !paint) return null;
+            paint.fillStyle = '#010203';
+            paint.fillStyle = c;
+            if (paint.fillStyle === '#010203' && !/^#010203$/i.test(c)) return null;
+            paint.clearRect(0, 0, 1, 1);
+            paint.fillRect(0, 0, 1, 1);
+            const d = paint.getImageData(0, 0, 1, 1).data;
+            return d[3] >= 230 ? 'rgb(' + d[0] + ', ' + d[1] + ', ' + d[2] + ')' : null;
+          };
+          const colourAt = (x) => {
+            for (let el = document.elementFromPoint(x, 1); el; el = el.parentElement) {
+              const c = solid(getComputedStyle(el).backgroundColor);
+              if (c) return c;
+            }
+            for (const el of [document.body, document.documentElement]) {
+              const c = el && solid(getComputedStyle(el).backgroundColor);
+              if (c) return c;
+            }
+            const dark = /dark/.test(getComputedStyle(document.documentElement).colorScheme) && matchMedia('(prefers-color-scheme: dark)').matches;
+            return dark ? 'rgb(18, 18, 18)' : 'rgb(255, 255, 255)';
+          };
+          // Not before the page first paints (or, hidden and so never painting, has parsed): till then its stylesheets
+          // may not have loaded, and a dark page would read as white for a moment.
+          let ready = false;
+          // The colour last sent, and the one last seen (they differ while a change is held back).
+          let sent = '', seen = '', changedAt = -1000, held = 0;
+          const send = (c) => { if (c !== sent) { sent = c; post(token + ':color:' + c); } };
+          // A change shows at once, in the same frame as the page's, unless it comes within 50ms of the last one (fast
+          // scrolling past a page's coloured sections): then it waits for 50ms with no change and shows the latest, so
+          // the bar doesn't flash through each ("if two changes happen consecutively within 100ms, it should wait till
+          // there's been no change after 100ms and then reflect the latest change", 2026-12-07; then 50ms, "a bit more
+          // reactive"). Slower scrolling updates as it goes.
+          const look = () => {
+            if (!ready || !document.documentElement || !document.body) return;
+            const c = colourAt(Math.round(innerWidth / 2));
+            if (c === seen) return;
+            const now = performance.now(), quick = now - changedAt < 50;
+            seen = c;
+            changedAt = now;
+            if (quick || held) {
+              clearTimeout(held);
+              held = setTimeout(() => { held = 0; send(seen); }, 50);
+            } else send(c);
+          };
+          // A look in the next frame, before it's drawn, once however many things ask for one; a hidden page, which
+          // draws no frames, at once.
+          let queued = false;
+          const soon = () => {
+            if (queued) return;
+            if (document.visibilityState !== 'visible') { look(); return; }
+            queued = true;
+            requestAnimationFrame(() => { queued = false; look(); });
+          };
+          const go = () => { ready = true; soon(); };
+          // Its first paint, often well before a heavy page's DOMContentLoaded.
+          try { new PerformanceObserver(go).observe({ type: 'paint', buffered: true }); } catch { }
+          addEventListener('DOMContentLoaded', go);
+          addEventListener('load', go);
+          addEventListener('scroll', soon, { passive: true, capture: true });
+          addEventListener('resize', soon);
+          matchMedia('(prefers-color-scheme: dark)').addEventListener('change', soon);
+          // A page come back from the back/forward cache: the bar has had another page's colour since.
+          addEventListener('pageshow', (e) => { if (e.persisted) { sent = seen = ''; soon(); } });
+          // A tab shown again; an app's own navigation (no new document), which can change the whole page.
+          document.addEventListener('visibilitychange', soon);
+          addEventListener('popstate', soon);
+          try { navigation.addEventListener('navigatesuccess', soon); } catch { }
+          // A theme switched by a class or attribute on <html> or <body>, a stylesheet arriving, a header drawn in
+          // later: what changes in the page.
+          const watch = () => new MutationObserver(soon).observe(document.documentElement, { attributes: true, childList: true, subtree: true });
+          if (document.documentElement) watch(); else addEventListener('DOMContentLoaded', watch, { once: true });
+          // A colour that changes with nothing in the page changing (a CSS transition, a canvas): a look every second
+          // while the page is seen.
+          setInterval(() => { if (document.visibilityState === 'visible') look(); }, 1000);
+        })();
+        """;
+}

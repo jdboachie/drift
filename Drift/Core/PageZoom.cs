@@ -25,4 +25,10 @@ public static class PageZoom
     public static string Label(double zoom) => $"{Math.Round(zoom * 100)}%";
 
     public static bool IsZoomed(double zoom) => Math.Abs(zoom - 1) >= 0.005;
+
+    /// <summary>Chromium goes no further out than 25%.</summary>
+    public static bool CanZoomOut(double zoom) => zoom > Steps[0] + 0.005;
+
+    /// <summary>Chromium goes no further in than 500%.</summary>
+    public static bool CanZoomIn(double zoom) => zoom < Steps[^1] - 0.005;
 }

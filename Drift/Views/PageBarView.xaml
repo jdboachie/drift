@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bar on top of a page, as Dia's sidebar layout has it (PageBars.cs), when Settings puts back, forward and the
+     address there: one per page, a split's too. In the page's own colour (Background, set from what the page reports),
+     its theme the one that reads over it (RequestedTheme) and its words and icons Drift's greys made to read over it
+     (Core/PageBar.cs). The sidebar toggle is on the first page's; the window buttons on the last's. The address is in
+     the middle, and what's left of the row either side of it drags the window (UpdateDragRegions). -->
+<UserControl
+    x:Class="Drift.PageBarView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Drift">
+
+    <!-- Whether the pointer's on it comes from where the pointer is (PageBarsPointerAt), not from pointer events: over the
+         part that drags the window, the bar gets none. -->
+    <Grid x:Name="Row" x:FieldModifier="internal" Height="40">
+        <!-- A button with nowhere to go (back with no history) just dims its glyph, as the sidebar's do. -->
+        <Grid.Resources>
+            <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent" />
+            <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="Transparent" />
+        </Grid.Resources>
+        <Grid x:Name="Buttons" Padding="6,0,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Button x:Name="SidebarToggleButton" x:FieldModifier="internal" Style="{StaticResource IconButtonStyle}" Margin="0,0,2,0"
+                    Click="{x:Bind Owner.ToggleSidebar_Click}"
+                    AutomationProperties.Name="Toggle sidebar" ToolTipService.ToolTip="Toggle sidebar (Ctrl+S)">
+                <FontIcon Glyph="&#xE90C;" FontSize="14" />
+            </Button>
+            <Button x:Name="BackButton" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource IconButtonStyle}" Margin="0,0,2,0"
+                    Click="{x:Bind Owner.PageBarBack_Click}" ContextRequested="{x:Bind Owner.PageBarBack_ContextRequested}"
+                    AutomationProperties.Name="Back" ToolTipService.ToolTip="Back">
+                <FontIcon Glyph="&#xE72B;" FontSize="14" />
+            </Button>
+            <Button x:Name="ForwardButton" x:FieldModifier="internal" Grid.Column="2" Style="{StaticResource IconButtonStyle}" Margin="0,0,2,0"
+                    Click="{x:Bind Owner.PageBarForward_Click}" ContextRequested="{x:Bind Owner.PageBarForward_ContextRequested}"
+                    AutomationProperties.Name="Forward" ToolTipService.ToolTip="Forward">
+                <FontIcon Glyph="&#xE72A;" FontSize="14" />
+            </Button>
+            <!-- Reload; while the page loads, stop. -->
+            <Button x:Name="ReloadButton" x:FieldModifier="internal" Grid.Column="3" Style="{StaticResource IconButtonStyle}"
+                    Click="{x:Bind Owner.PageBarReload_Click}"
+                    AutomationProperties.Name="Reload" ToolTipService.ToolTip="Reload">
+                <FontIcon x:Name="ReloadGlyph" x:FieldModifier="internal" Glyph="&#xE72C;" FontSize="14" />
+            </Button>
+
+            <!-- At the right end the zoom and Private. -->
+            <StackPanel x:Name="Tools" x:FieldModifier="internal" Grid.Column="4" HorizontalAlignment="Right" SizeChanged="{x:Bind Owner.DragLayout_SizeChanged}" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" Margin="4,0,4,0">
+                <Button x:Name="ZoomChip" x:FieldModifier="internal" Style="{StaticResource SubtleButtonStyle}"
+                        Visibility="Collapsed" Height="26" MinHeight="0" MinWidth="0" Padding="6,0"
+                        Click="{x:Bind Owner.PageBarZoom_Click}"
+                        PointerEntered="{x:Bind Owner.ZoomChip_PointerEntered}" PointerExited="{x:Bind Owner.ZoomChip_PointerExited}"
+                        PointerCanceled="{x:Bind Owner.ZoomChip_PointerExited}">
+                <!-- At rest a magnifier says it's the page's zoom; hovered, it says what a click does, Reset, in the same place
+                     (ZoomChip_PointerEntered), as site settings' level does. Both share one cell, so the chip keeps its width. -->
+                <Grid>
+                    <StackPanel x:Name="ZoomTextLevel" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
+                        <FontIcon Glyph="&#xE71E;" FontSize="11" VerticalAlignment="Center" />
+                        <TextBlock x:Name="ZoomText" x:FieldModifier="internal" FontSize="12" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Text="Reset" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0" />
+                </Grid>
+                </Button>
+                <Border x:Name="PrivateBadge" x:FieldModifier="internal" Visibility="Collapsed" IsHitTestVisible="False"
+                        VerticalAlignment="Center" Padding="8,2,8,3" CornerRadius="10" Background="{ThemeResource DriftPrivateBadgeBrush}">
+                    <TextBlock Text="Private" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource DriftPrivateBadgeTextBrush}" />
+                </Border>
+            </StackPanel>
+
+            <!-- On Peek's bar, as Dia's has them: open beside the page it came from, open as a tab, close. They stand in for
+                 the round buttons beside the card that Peek has without the bars. -->
+            <StackPanel x:Name="PeekButtons" x:FieldModifier="internal" Grid.Column="5" Orientation="Horizontal" Spacing="2"
+                        VerticalAlignment="Center" Margin="0,0,5,0" Visibility="Collapsed">
+                <Button x:Name="PeekSplitButton" x:FieldModifier="internal" Style="{StaticResource IconButtonStyle}"
+                        Click="{x:Bind Owner.PeekToSplit_Click}" PointerEntered="{x:Bind Owner.PeekToTab_PointerEntered}"
+                        AutomationProperties.Name="Open as split" ToolTipService.ToolTip="Open as split">
+                    <FontIcon Glyph="&#xE90D;" FontSize="14" />
+                </Button>
+                <Button x:Name="PeekTabButton" x:FieldModifier="internal" Style="{StaticResource IconButtonStyle}"
+                        Click="{x:Bind Owner.PeekToTab_Click}" PointerEntered="{x:Bind Owner.PeekToTab_PointerEntered}"
+                        AutomationProperties.Name="Open as tab" ToolTipService.ToolTip="Open as tab">
+                    <FontIcon Glyph="&#xE740;" FontSize="14" />
+                </Button>
+                <Button x:Name="PeekCloseButton" x:FieldModifier="internal" Style="{StaticResource IconButtonStyle}"
+                        Click="{x:Bind Owner.PeekClose_Click}"
+                        AutomationProperties.Name="Close Peek" ToolTipService.ToolTip="Close (Esc)">
+                    <FontIcon Glyph="&#xE711;" FontSize="13" />
+                </Button>
+            </StackPanel>
+
+            <!-- The window buttons, on the last page's bar: square, as tall as the bar is, and close rounds off with the
+                 card's corner (PageBars.cs sets it to the card's), so its hover follows the page's curve. -->
+            <local:CaptionButtonsView x:Name="WindowButtons" x:FieldModifier="internal" Grid.Column="5" EndCorner="0,5,0,0" ButtonWidth="40"
+                                      Visibility="Collapsed" />
+        </Grid>
+
+        <!-- The address, only as wide as its words, centred on the bar when it can be and else moved only as far as it must
+             to keep clear of the buttons either side (AddressLane, over the whole row). Its URL shows only once it's clicked,
+             in the command bar, as Arc's does. -->
+        <local:AddressLane x:Name="Lane" x:FieldModifier="internal">
+            <Grid x:Name="AddressGroup" x:FieldModifier="internal">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <!-- Either side of it, for a website's page, as Arc has them: copy link, and site settings. They take their
+                     place even while hidden, so the address doesn't move when they show (PageBars.ShowPageBarTools). -->
+                <Button x:Name="CopyLinkButton" x:FieldModifier="internal" Margin="0,0,2,0" Style="{StaticResource IconButtonStyle}"
+                        Width="26" Height="26" Visibility="Collapsed"
+                        ToolTipService.ToolTip="Copy link" AutomationProperties.Name="Copy link"
+                        Click="{x:Bind Owner.PageBarCopyLink_Click}">
+                    <FontIcon x:Name="CopyLinkGlyph" x:FieldModifier="internal" Glyph="&#xE71B;" FontSize="13" />
+                </Button>
+                <!-- Before the address, only for a site that isn't secure: a warning, which opens site settings. -->
+                <Button x:Name="WarningButton" x:FieldModifier="internal" Grid.Column="1" Style="{StaticResource IconButtonStyle}"
+                        Width="26" Height="26" Visibility="Collapsed"
+                        Click="{x:Bind Owner.PageBarSiteSettings_Click}">
+                    <FontIcon x:Name="WarningGlyph" x:FieldModifier="internal" Glyph="&#xE7BA;" FontSize="12" />
+                </Button>
+                <Button x:Name="Address" x:FieldModifier="internal" Grid.Column="2" Style="{StaticResource SubtleButtonStyle}"
+                        Height="30" Padding="8,0" HorizontalAlignment="Left"
+                        AutomationProperties.Name="Address"
+                        Click="{x:Bind Owner.PageBarAddress_Click}">
+                    <Button.ContextFlyout>
+                        <MenuFlyout Opening="{x:Bind Owner.PageBarAddressMenu_Opening}">
+                            <MenuFlyoutItem Text="Copy link" Click="{x:Bind Owner.AddressCopy_Click}" />
+                            <MenuFlyoutItem Text="Share…" Click="{x:Bind Owner.AddressShare_Click}" />
+                        </MenuFlyout>
+                    </Button.ContextFlyout>
+                    <TextBlock x:Name="AddressText" x:FieldModifier="internal" FontSize="13" TextTrimming="CharacterEllipsis" MaxLines="1">
+                        <Run x:Name="SiteRun" x:FieldModifier="internal" /><Run x:Name="TitleRun" x:FieldModifier="internal" />
+                    </TextBlock>
+                </Button>
+                <Button x:Name="SiteSettingsButton" x:FieldModifier="internal" Grid.Column="3" Margin="2,0,0,0" Style="{StaticResource IconButtonStyle}"
+                        Width="26" Height="26" Visibility="Collapsed"
+                        ToolTipService.ToolTip="Site settings" AutomationProperties.Name="Site settings"
+                        Click="{x:Bind Owner.PageBarSiteSettings_Click}">
+                    <FontIcon Glyph="&#xE9E9;" FontSize="13" />
+                </Button>
+            </Grid>
+        </local:AddressLane>
+    </Grid>
+</UserControl>

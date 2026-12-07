@@ -32,13 +32,19 @@
                 </Style>
             </Border.Style>
             <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <!-- Back, forward and the address on top of the page, when Settings puts them there (Bar, PageBarView). -->
+                <ContentPresenter x:Name="BarHolder" />
                 <!-- The page as it last looked, faded, under the page while it loads again (LastLooks.cs). -->
-                <Grid x:Name="PictureLayer" x:FieldModifier="internal" Visibility="Collapsed" IsHitTestVisible="False">
+                <Grid x:Name="PictureLayer" x:FieldModifier="internal" Grid.Row="1" Visibility="Collapsed" IsHitTestVisible="False">
                     <Image x:Name="Picture" x:FieldModifier="internal" Stretch="UniformToFill"
                            HorizontalAlignment="Left" VerticalAlignment="Top" />
                 </Grid>
                 <!-- The page (Body). -->
-                <Grid x:Name="BodyHolder" x:FieldModifier="internal" />
+                <Grid x:Name="BodyHolder" x:FieldModifier="internal" Grid.Row="1" />
             </Grid>
         </Border>
         <!-- A two-finger swipe's arrow, over the page (Swipe.cs). -->

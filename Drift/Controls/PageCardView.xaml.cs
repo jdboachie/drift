@@ -30,6 +30,13 @@ public sealed partial class PageCardView : UserControl
 
     public UIElement? Body { get => (UIElement?)GetValue(BodyProperty); set => SetValue(BodyProperty, value); }
 
+    /// <summary>The bar over the page (PageBarView), when Settings puts back, forward and the address there; null for none.</summary>
+    public UIElement? Bar
+    {
+        get => BarHolder.Content as UIElement;
+        set => BarHolder.Content = value;
+    }
+
     public static readonly DependencyProperty LiftProperty = DependencyProperty.Register(
         nameof(Lift), typeof(double), typeof(PageCardView),
         new PropertyMetadata(10.0, (d, e) => ((PageCardView)d).Caster.Translation = new Vector3(0, 0, (float)(double)e.NewValue)));

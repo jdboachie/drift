@@ -106,6 +106,8 @@ public sealed partial class SettingsWindow : Window
         LoadEssentialsToggle.IsOn = settings.LoadEssentialsAtStart;
         SplitVerticalChoice.IsChecked = !settings.SplitPagesSideBySide;
         SplitHorizontalChoice.IsChecked = settings.SplitPagesSideBySide;
+        BarsInSidebarChoice.IsChecked = !settings.PageBars;
+        BarsOnPageChoice.IsChecked = settings.PageBars;
         RecentTabsToggle.IsOn = settings.CtrlTabRecentOrder;
         SwipeClosesToggle.IsOn = settings.SwipeBackClosesOpened;
         SwitchToNewTabsToggle.IsOn = settings.SwitchToNewTabs;
@@ -313,6 +315,13 @@ public sealed partial class SettingsWindow : Window
         var sideBySide = sender == SplitHorizontalChoice;
         if (_loading || sideBySide == Settings.Current.SplitPagesSideBySide) return;
         Settings.Update(s => s.SplitPagesSideBySide = sideBySide);
+    }
+
+    private void PageBarsChoice_Picked(object? sender, EventArgs e)
+    {
+        var onPage = sender == BarsOnPageChoice;
+        if (_loading || onPage == Settings.Current.PageBars) return;
+        Settings.Update(s => s.PageBars = onPage);
     }
 
     private void SwipeClosesToggle_Toggled(object sender, RoutedEventArgs e)

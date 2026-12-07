@@ -30,10 +30,16 @@ public sealed partial class MainWindow
         if (source is null)
         {
             _peekZoom = zoom;
+            ShowPeekBar();
             return;
         }
         source.Zoom = zoom;
-        if (source == _active) ShowZoomChip();
+        if (source == _active)
+        {
+            ShowZoomChip();
+            if (_siteInfoOpen) ShowSiteZoom();
+        }
+        ShowPageBarOf(source);
     }
 
     /// <summary>The level at the pill's end, for the tab in front, unless it's at 100%.</summary>
@@ -43,16 +49,29 @@ public sealed partial class MainWindow
         if (!PageZoom.IsZoomed(zoom))
         {
             AddressBar.ZoomChip.Visibility = Visibility.Collapsed;
+            ShowZoomChipReset(AddressBar.ZoomChip, false); // gone under the pointer, it gets no exit
             return;
         }
         var label = PageZoom.Label(zoom);
         AddressBar.ZoomChipText.Text = label;
-        ToolTipService.SetToolTip(AddressBar.ZoomChip, $"Zoom {label}: click to reset to 100%");
+        ToolTipService.SetToolTip(AddressBar.ZoomChip, "Reset zoom to 100%");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(AddressBar.ZoomChip, $"Zoom {label}, reset to 100%");
         AddressBar.ZoomChip.Visibility = Visibility.Visible;
     }
 
     internal void ZoomChip_Click(object sender, RoutedEventArgs e) => ResetZoom();
+
+    internal void ZoomChip_PointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => ShowZoomChipReset(sender, true);
+
+    internal void ZoomChip_PointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => ShowZoomChipReset(sender, false);
+
+    /// <summary>A zoom chip (the pill's, a page bar's) hovered: "Reset" in place of the level, so what a click does isn't a guess.</summary>
+    private static void ShowZoomChipReset(object sender, bool reset)
+    {
+        if (sender is not Button { Content: Grid { Children.Count: 2 } cell }) return;
+        cell.Children[0].Opacity = reset ? 0 : 1;
+        cell.Children[1].Opacity = reset ? 1 : 0;
+    }
 
     private const ushort Vk0 = 0x30, VkControl = 0x11, VkF = 0x46, VkPlus = 0xBB, VkMinus = 0xBD;
 

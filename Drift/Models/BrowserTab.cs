@@ -302,6 +302,9 @@ public sealed class BrowserTab : INotifyPropertyChanged, IFolderTab
     /// <summary>The page's zoom (Chromium's own, as the page reports it; 1 is 100%).</summary>
     public double Zoom { get; set; } = 1;
 
+    /// <summary>The colour along the page's top (0xRRGGBB), as the page last reported it, for the bar over it (PageBars.cs); null till it has.</summary>
+    public uint? PageColor { get; set; }
+
     private TabSplit? _split;
 
     /// <summary>
