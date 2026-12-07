@@ -247,44 +247,51 @@ public sealed partial class MainWindow
               .ui { position: fixed; inset: 0; pointer-events: none; }
               /* Each piece fades on its own, never the layer they're in: a see-through ancestor cuts the buttons'
                  blur off from the video, and the engine didn't bring it back till a hover redrew them. */
-              .shade, .site, .time, .bar, button { opacity: 0; transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1); }
-              body.shown :is(.shade, .site, .time, .bar, button) { opacity: 1; }
-              body.shown .bottom, body.shown .top .buttons { pointer-events: auto; }
-              .ui > div { position: absolute; left: 0; right: 0; }
-              .shade { pointer-events: none; }
-              .shade.top-shade { top: 0; height: 72px; background: linear-gradient(rgba(0, 0, 0, .55), rgba(0, 0, 0, 0)); }
-              .shade.bottom-shade { bottom: 0; height: 100px; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .65)); }
-              .top { top: 0; height: 72px; display: flex; align-items: flex-start; padding: 10px 10px 0 16px; pointer-events: none; }
-              .site { flex: 1; min-width: 0; line-height: 36px; font-size: 12px; color: rgba(255, 255, 255, .86);
-                white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+              .shade, .bottom, button { opacity: 0; transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+              body.shown :is(.shade, .bottom, button) { opacity: 1; }
+              body.shown :is(.top .buttons, .middle button, .bottom) { pointer-events: auto; }
+              /* The whole video dims evenly while the controls show. */
+              .shade { position: absolute; inset: 0; background: rgba(0, 0, 0, .4); pointer-events: none; }
+              /* Close alone in the top-left corner; the sound and Back to tab in the top-right one. */
+              .top { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; padding: 8px 8px 0; pointer-events: none; }
               .top .buttons { display: flex; gap: 4px; pointer-events: none; }
-              .bottom { bottom: 0; padding: 28px 10px 10px; pointer-events: none; }
-              .row { display: flex; align-items: center; height: 36px; }
-              .spacer { flex: 1; }
+              /* Back 10 seconds, play or pause, forward 10 seconds, in the middle of the picture, play the biggest.
+                 Smaller in a short player, so they stay clear of the corners' buttons and the bar. */
+              .middle { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; pointer-events: none;
+                --play: clamp(32px, calc(100vh - 100px), 64px); --skip: calc(var(--play) * .6875); }
+              .middle .play { width: var(--play); height: var(--play); font-size: calc(var(--play) * .375); }
+              .middle .skip { width: var(--skip); height: var(--skip); }
+              .skip svg { width: calc(var(--skip) * .56); height: calc(var(--skip) * .56); overflow: visible; }
+              /* The bar in a capsule across the bottom, as far in as the corners' buttons, the time so far at its left
+                 end and the time left at its right. */
+              .bottom { position: absolute; left: 10px; right: 10px; bottom: 10px; height: 32px; border-radius: 16px; padding: 0 12px;
+                display: flex; align-items: center; gap: 10px; pointer-events: none; }
               /* Windows' dark acrylic: the video blurred behind, a grey tint, faint grain and a hairline edge. */
               /* Mostly see-through, so the icons stay white in both modes; the mode only tints it. */
-              button { width: 32px; height: 32px; margin: 2px; padding: 0; border: 1px solid rgba(255, 255, 255, .12); border-radius: 50%; color: #fff;
+              :is(button, .bottom) { border: 1px solid rgba(255, 255, 255, .12); color: #fff;
                 background-color: rgba(32, 32, 32, .2); text-shadow: 0 0 6px rgba(0, 0, 0, .35);
                 background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='64' height='64' filter='url(%23n)' opacity='.06'/></svg>");
-                backdrop-filter: blur(24px) saturate(140%);
+                backdrop-filter: blur(24px) saturate(140%); }
+              button { width: 32px; height: 32px; margin: 2px; padding: 0; border-radius: 50%;
                 display: grid; place-items: center; font: 16px 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; outline: none;
                 transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 120ms ease; }
               button:hover { background-color: rgba(32, 32, 32, .34); }
               button:active { background-color: rgba(32, 32, 32, .26); color: rgba(255, 255, 255, .78); }
               /* A light tint in Windows' light mode, as Drift's own surfaces are. */
               @media (prefers-color-scheme: light) {
-                button { background-color: rgba(255, 255, 255, .16); border-color: rgba(255, 255, 255, .2); }
+                :is(button, .bottom) { background-color: rgba(255, 255, 255, .16); border-color: rgba(255, 255, 255, .2); }
                 button:hover { background-color: rgba(255, 255, 255, .28); }
                 button:active { background-color: rgba(255, 255, 255, .2); }
               }
               button:focus-visible { box-shadow: 0 0 0 2px #fff; }
               /* Fluent's × fills more of its box than the other icons: smaller, it matches them. */
               button.close { font-size: 12px; }
-              /* As X has it: on the right, by the sound, the time so far bright and the length dimmer. */
-              .time { margin-right: 6px; font-size: 13px; font-variant-numeric: tabular-nums; color: #fff; white-space: nowrap; }
-              .time .total { color: rgba(255, 255, 255, .6); }
-              .bar { position: relative; height: 16px; margin: 0 2px 2px; cursor: pointer; touch-action: none; }
-              .bar.live { visibility: hidden; }
+              button.back { font-size: 14px; }
+              /* Both times the same dim grey, small. */
+              .now, .remaining { font-size: 11px; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .6); white-space: nowrap; }
+              .bar { position: relative; flex: 1; min-width: 0; height: 16px; cursor: pointer; touch-action: none; }
+              /* A live stream: "Live" at the left, nothing to seek. */
+              body.live :is(.skip, .bar, .remaining) { visibility: hidden; }
               .track { position: absolute; left: 0; right: 0; top: 6px; height: 4px; border-radius: 2px; overflow: hidden; background: rgba(255, 255, 255, .24); }
               .track > div { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
               .buffered { background: rgba(255, 255, 255, .36); }
@@ -300,18 +307,33 @@ public sealed partial class MainWindow
             // (YouTube) refuses HTML put in as text.
             const el = (tag, cls, ...kids) => { const e = d.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
             const button = (cls, label, glyph) => { const b = el('button', cls, glyph); b.title = label; b.setAttribute('aria-label', label); return b; };
+            // A circling arrow with 10 in it, as Fluent has no such icon: going back, it turns the other way.
+            const svg = (tag, attrs, ...kids) => {
+              const e = d.createElementNS('http://www.w3.org/2000/svg', tag);
+              for (const [k, val] of Object.entries(attrs)) e.setAttribute(k, val);
+              e.append(...kids);
+              return e;
+            };
+            const skip = (cls, label, back) => button('skip ' + cls, label, svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' },
+              svg('g', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+                  transform: back ? '' : 'translate(24 0) scale(-1 1)' },
+                svg('path', { d: 'M12 3 A9 9 0 1 1 4.2 7.5' }), svg('path', { d: 'M14.4 0.6 L12 3 L14.4 5.4' })),
+              svg('text', { x: '12', y: '12.6', 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: 'currentColor',
+                'font-size': '8', 'font-weight': '600', 'font-family': "'Segoe UI Variable Text', 'Segoe UI', sans-serif" }, '10')));
             d.body.append(
               el('canvas'),
-              el('div', 'ui', el('div', 'shade top-shade'), el('div', 'shade bottom-shade'),
-                el('div', 'top', el('div', 'site'), el('div', 'buttons', button('back', 'Back to tab', '\uE8A7'), button('close', 'Close', '\uE8BB'))),
+              el('div', 'ui', el('div', 'shade'),
+                el('div', 'top', el('div', 'buttons', button('close', 'Close', '\uE8BB')),
+                  el('div', 'buttons', el('button', 'mute'), button('back', 'Back to tab', '\uE73F'))),
+                el('div', 'middle', skip('rewind', 'Back 10 seconds', true), el('button', 'play'), skip('forward', 'Forward 10 seconds', false)),
                 el('div', 'bottom',
+                  el('span', 'now'),
                   el('div', 'bar', el('div', 'track', el('div', 'buffered'), el('div', 'played')), el('div', 'thumb')),
-                  el('div', 'row', el('button', 'play'), el('div', 'spacer'), el('div', 'time', el('span', 'now'), el('span', 'total')), el('button', 'mute')))));
+                  el('span', 'remaining'))));
             const $ = (s) => d.querySelector(s);
             const canvas = $('canvas'), g = canvas.getContext('2d');
             const bar = $('.bar'), played = $('.played'), buffered = $('.buffered'), thumb = $('.thumb');
-            const play = $('.play'), mute = $('.mute'), now = $('.time .now'), total = $('.time .total');
-            $('.site').textContent = location.hostname.replace(/^www\./, '');
+            const play = $('.play'), mute = $('.mute'), now = $('.now'), remaining = $('.remaining');
             const off = new AbortController(), on = { signal: off.signal };
 
             let ended = false;
@@ -349,7 +371,7 @@ public sealed partial class MainWindow
               const silent = v.muted || v.volume === 0;
               mute.textContent = silent ? '\uE74F' : '\uE767';
               mute.title = silent ? 'Unmute' : 'Mute';
-              bar.classList.toggle('live', live());
+              d.body.classList.toggle('live', live());
             };
             for (const e of ['play', 'pause', 'volumechange', 'durationchange', 'emptied', 'loadedmetadata']) v.addEventListener(e, state, on);
             state();
@@ -359,6 +381,9 @@ public sealed partial class MainWindow
             canvas.addEventListener('click', toggle, on);
             mute.addEventListener('click', () => { if (v.muted || v.volume === 0) { v.muted = false; if (v.volume === 0) v.volume = 0.5; } else v.muted = true; show(); }, on);
             $('.close').addEventListener('click', () => end('close'), on);
+            const skipBy = (s) => { if (!live()) v.currentTime = Math.min(v.duration, Math.max(0, v.currentTime + s)); show(); };
+            $('.rewind').addEventListener('click', () => skipBy(-10), on);
+            $('.forward').addEventListener('click', () => skipBy(10), on);
             $('.back').addEventListener('click', () => end('back'), on);
 
             // Seeking: press or drag on the bar.
@@ -406,10 +431,12 @@ public sealed partial class MainWindow
                 for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 1) ahead = Math.max(ahead, v.buffered.end(i));
                 buffered.style.width = (Math.min(1, ahead / v.duration) * 100) + '%';
               }
-              const text = live() ? 'Live' : clock(wanted ?? v.currentTime) + ' / ' + clock(v.duration);
+              // The time left with a true minus sign, as "−0:29".
+              const t = wanted ?? v.currentTime;
+              const text = live() ? 'Live' : clock(t) + ' −' + clock(v.duration - Math.floor(t || 0));
               if (text !== shownTime) {
-                now.textContent = live() ? 'Live' : clock(wanted ?? v.currentTime);
-                total.textContent = live() ? '' : ' / ' + clock(v.duration);
+                now.textContent = live() ? 'Live' : clock(t);
+                remaining.textContent = live() ? '' : '−' + clock(v.duration - Math.floor(t || 0));
                 shownTime = text;
               }
               // This page's clock, as hideAt is: the window's (the frame's time) started later.

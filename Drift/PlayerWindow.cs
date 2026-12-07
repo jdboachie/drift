@@ -29,8 +29,9 @@ internal sealed class PlayerWindow : Window
     private static readonly List<PlayerWindow> Open = new();
     private static Box? _lastPlace;
 
-    private const int DragStripHeight = 40;   // the top strip, where the site's name is
-    private const int ButtonsWidth = 88;      // Back to tab and Close, at its right end (Drift's player's, 10px in)
+    private const int DragStripHeight = 40;   // the top strip, between the corners' buttons
+    private const int ButtonsWidth = 88;      // the sound and Back to tab, at its right end (Drift's player's, 10px in)
+    private const int CloseWidth = 48;        // Close, at its left end
 
     private readonly WebView2 _view = new() { DefaultBackgroundColor = Colors.Black };
 
@@ -305,14 +306,15 @@ internal sealed class PlayerWindow : Window
     [DllImport("user32.dll")]
     private static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
 
-    /// <summary>The top strip drags the window, apart from the buttons at its right end.</summary>
+    /// <summary>The top strip drags the window, apart from the buttons at its ends.</summary>
     private void SetDragStrip()
     {
         try
         {
             var scale = Content?.XamlRoot?.RasterizationScale ?? 1;
             var width = AppWindow.ClientSize.Width;
-            var strip = new RectInt32(0, 0, Math.Max(0, width - (int)(ButtonsWidth * scale)), (int)(DragStripHeight * scale));
+            var left = (int)(CloseWidth * scale);
+            var strip = new RectInt32(left, 0, Math.Max(0, width - left - (int)(ButtonsWidth * scale)), (int)(DragStripHeight * scale));
             InputNonClientPointerSource.GetForWindowId(AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption, [strip]);
         }
         catch

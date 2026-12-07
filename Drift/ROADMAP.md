@@ -87,6 +87,15 @@ miss it. Items marked "check" haven't been confirmed in Drift.
   Presenting Drift as Chrome to Meet stopped the bare-video fallback, but no window opened. Plan:
   present as Chrome to Meet, find out why its window doesn't open, match Dia's window (its size and
   bar), then do the same for Zoom.
+- **A call floats as its whole page** (seen in a browser concept, "PiP the way it had to be", on X,
+  2026-12-07): leave a tab that's in a call (Meet) and the page itself floats, live, with the site's
+  own buttons (mute, camera, share, reactions, raise hand, hang up) where they are on the page. On
+  hover a strip across its top shows close on the left, the tab's icon and title in the middle and
+  back to the tab on the right; with the pointer away it's just the page. It sits in the window's
+  corner as the video player does. In Drift that means moving the tab's own web view into the
+  floating window and back again (its controller's parent window), rather than drawing a video, and
+  knowing when a tab is in a call (camera or microphone in use). It could stand in for Meet's own
+  picture-in-picture above, and would work for any call site.
 - **Tooltip arrows**: Drift's tooltips with a small arrow pointing at what's hovered, like WinUI's
   TeachingTip's tail (a TeachingTip itself is too heavy for hover hints). Each tooltip would open on a
   fixed side, so its arrow points the right way. Still to decide: arrows on every tooltip, or only on
