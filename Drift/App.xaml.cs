@@ -36,6 +36,9 @@ public partial class App : Application
         // crash dump Windows keeps doesn't hold it (2026-11-27: one at 13:43 couldn't be traced back for want of it;
         // the user: "always keep the instrumentation in... so we always have eyes on it").
         AppDomain.CurrentDomain.FirstChanceException += (_, e) => LogFirstChance(e.Exception);
+        // A layout that never settles crashes with only "Layout cycle detected"; this names the elements going round,
+        // in the debugger's output (attach cdb), and costs nothing till it happens. Always on, as the log above is.
+        DebugSettings.LayoutCycleTracingLevel = LayoutCycleTracingLevel.High;
     }
 
     [ThreadStatic] private static bool _loggingFirstChance;

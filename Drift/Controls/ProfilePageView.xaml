@@ -59,7 +59,14 @@
               IsItemClickEnabled="False"
               CanDragItems="True"
               CanReorderItems="False"
-              AllowDrop="True">
+              AllowDrop="True"
+              ScrollViewer.VerticalScrollMode="Disabled"
+              ScrollViewer.VerticalScrollBarVisibility="Disabled"
+              ScrollViewer.HorizontalScrollMode="Disabled"
+              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <!-- Its own scrolling off: the tiles never scroll, and with none, its negative margins left the scroller a 7px
+             window whose scrollbar came and went each layout pass (26 tall, then gone), till WinUI gave up with a layout
+             cycle (2026-12-07, traced with LayoutCycleTracingLevel). -->
         <GridView.ItemContainerTransitions>
             <!-- No add/remove/reposition animations: a dropped or moved tab just lands. -->
             <TransitionCollection />
