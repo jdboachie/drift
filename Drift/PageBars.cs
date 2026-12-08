@@ -16,7 +16,8 @@ namespace Drift;
 /// <summary>
 /// Back, forward and the address on top of each page, as Dia's sidebar layout has them (Settings › General): a bar
 /// (Views/PageBarView.xaml) at the top of each page's card, a split's pages each with their own. The bar takes the page's
-/// own colour, which the page reports as it draws and scrolls (PageColorScript), a sticky header's included, and the
+/// own colour, which the page reports as it draws and scrolls (PageColorScript), a sticky header's included, or, where
+/// the page draws its top rather than colouring it, read off the screen (ScreenPixels), and the
 /// theme and greys that read over it (Core/PageBar.cs). The sidebar keeps only its menu at its top. The first page's bar
 /// has the sidebar toggle; the last page's, the window buttons, which then don't slide down from the top edge
 /// (CaptionBar.cs). Pressing anything on a split page's bar makes that page the one you're on first, as clicking into it
@@ -72,6 +73,8 @@ public sealed partial class MainWindow
         {
             if (change.DidPresenterChange || change.DidSizeChange) ShowPageBars();
         };
+        // Another window may have covered a page's drawn top meanwhile (PageColor read off the screen).
+        Activated += (_, e) => { if (e.WindowActivationState != WindowActivationState.Deactivated) RereadShownTops(); };
         // The page's own colour stays; a page with none takes the card's, which follows light and dark mode.
         Root.ActualThemeChanged += (_, _) => ShowPageBars();
         ApplyPageBarLayout();
@@ -262,20 +265,193 @@ public sealed partial class MainWindow
         Windows.UI.Color.FromArgb(0xFF, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
     /// <summary>Peek's page says what colour its top is.</summary>
-    private void OnPeekColor(string css)
+    private void OnPeekColor(string css, bool unsure)
     {
-        if (PageBar.ParseCssColor(css) is not { } rgb || rgb == _peekColor) return;
+        if (_peekView is not { } view) return;
+        if (TopFromPage(_peekTop, css, unsure) is { } rgb) SetPeekColor(rgb);
+        if (unsure) AskTopRead(_peekTop, view, () => _peekZoom, () => _peekLoading, () => PeekLayer.Visibility == Visibility.Visible, SetPeekColor);
+    }
+
+    private void SetPeekColor(uint rgb)
+    {
+        if (rgb == _peekColor) return;
         _peekColor = rgb;
         ShowPeekBar();
     }
 
-    /// <summary>The page says what colour its top is (PageColorScript).</summary>
-    private void OnPageColor(BrowserTab tab, string css)
+    /// <summary>The page says what colour its top is (PageColorScript), or, unsure, what it guesses.</summary>
+    private void OnPageColor(BrowserTab tab, string css, bool unsure)
     {
-        if (PageBar.ParseCssColor(css) is not { } rgb || rgb == tab.PageColor) return;
+        var top = _topReads.GetOrCreateValue(tab);
+        if (TopFromPage(top, css, unsure) is { } rgb) SetPageColor(tab, rgb);
+        if (unsure)
+            AskTopRead(top, tab.View, () => tab.Zoom, () => tab.Load.IsLoading,
+                () => PageBarsShown && PeekLayer.Visibility != Visibility.Visible && (tab == _active || _shownPages.Contains(tab)),
+                rgb => SetPageColor(tab, rgb));
+    }
+
+    private void SetPageColor(BrowserTab tab, uint rgb)
+    {
+        if (rgb == tab.PageColor) return;
         tab.PageColor = rgb;
         ShowPageBarOf(tab);
     }
+
+    // ── A page's top read off the screen ──
+    // When the page can't say its top's colour (it's drawn: a gradient, a picture, a canvas, a frame, a filter), Drift
+    // reads the pixels just under the bar (below where a loading bar draws, while it loads), across the middle third
+    // (PageColor.AlongTop: one colour or a smooth gradient's; a photo gives none, and the bar keeps the page's own
+    // guess), off the screen (ScreenPixels, off the UI thread). One read at a time per page; asks meanwhile make one more
+    // read after it, and one more 40ms after the last ask, so the bar ends on the frame the page settled on. Only when
+    // Drift's own window is what's on screen there: covered or minimised, the bar keeps its colour till it isn't (looked
+    // at each second, and at once when Drift comes to the front).
+
+    /// <summary>A page's screen reading: whether its colour is from the screen, and the read under way.</summary>
+    private sealed class TopRead
+    {
+        public bool Unsure, FromScreen, Busy, Again;
+        // The page's own guess, which the bar keeps when the screen shows a photo.
+        public uint? Guess;
+        // A read started before the page became sure again (or for an older ask) is dropped.
+        public int Generation;
+        public Microsoft.UI.Dispatching.DispatcherQueueTimer? Settle, Retry;
+        public Action? SettledRead;
+    }
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<BrowserTab, TopRead> _topReads = new();
+    private readonly TopRead _peekTop = new();
+
+    // As the script's: a loading bar is under 8px tall. The rows read are the 4 just under the bar, or, while the page
+    // loads, the 4 below where its loading bar would be. 9 down only, the read met Outlook's search box's grey edge.
+    private const double LoadingBarHeight = 8;
+    private const double TopRows = 4;
+
+    /// <summary>The colour the page's message gives, if the bar should take it: a sure colour always; a guess only till the screen's been read.</summary>
+    private static uint? TopFromPage(TopRead top, string css, bool unsure)
+    {
+        if (!unsure)
+        {
+            top.Unsure = top.FromScreen = false;
+            top.Generation++;
+            top.Settle?.Stop();
+            top.Retry?.Stop();
+        }
+        else
+        {
+            top.Unsure = true;
+            top.Guess = PageBar.ParseCssColor(css);
+        }
+        return unsure && top.FromScreen ? null : PageBar.ParseCssColor(css);
+    }
+
+    private void AskTopRead(TopRead top, WebView2 view, Func<double> zoom, Func<bool> loading, Func<bool> shown, Action<uint> apply)
+    {
+        ReadTop(top, view, zoom, loading, shown, apply);
+        top.SettledRead = () => { if (top.Unsure) ReadTop(top, view, zoom, loading, shown, apply); };
+        if (top.Settle is null)
+        {
+            top.Settle = DispatcherQueue.CreateTimer();
+            top.Settle.Interval = TimeSpan.FromMilliseconds(40);
+            top.Settle.IsRepeating = false;
+            top.Settle.Tick += (_, _) => top.SettledRead?.Invoke();
+        }
+        top.Settle.Stop();
+        top.Settle.Start();
+    }
+
+    /// <summary>
+    /// Another window over the page's top (or Drift minimised): tried again in a second, till it's Drift's own pixels
+    /// there, as the page asks again only when it changes. Just the window check each time, no read.
+    /// </summary>
+    private void RetryTopRead(TopRead top)
+    {
+        if (top.Retry is null)
+        {
+            top.Retry = DispatcherQueue.CreateTimer();
+            top.Retry.Interval = TimeSpan.FromSeconds(1);
+            top.Retry.IsRepeating = false;
+            top.Retry.Tick += (_, _) => top.SettledRead?.Invoke();
+        }
+        if (!top.Retry.IsRunning) top.Retry.Start();
+    }
+
+    /// <summary>Drift brought to the front: each shown page whose top is drawn is read again at once.</summary>
+    private void RereadShownTops()
+    {
+        foreach (var tab in _shownPages.Append(_active))
+            if (tab is not null && _topReads.TryGetValue(tab, out var top) && top.Unsure) top.SettledRead?.Invoke();
+        if (_peekTop.Unsure) _peekTop.SettledRead?.Invoke();
+    }
+
+    /// <summary>A new page in Peek: what was read for the last one is dropped.</summary>
+    private void ForgetPeekTop()
+    {
+        _peekTop.Unsure = _peekTop.FromScreen = false;
+        _peekTop.Generation++;
+        _peekTop.Settle?.Stop();
+        _peekTop.Retry?.Stop();
+    }
+
+    private void ReadTop(TopRead top, WebView2 view, Func<double> zoom, Func<bool> loading, Func<bool> shown, Action<uint> apply)
+    {
+        if (top.Busy)
+        {
+            top.Again = true;
+            return;
+        }
+        if (!shown() || view.XamlRoot is not { } root || view.ActualWidth < 30 || view.ActualHeight < 30) return;
+        var scale = root.RasterizationScale;
+        Point origin;
+        try { origin = view.TransformToVisual(null).TransformPoint(default); }
+        catch { return; }
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        var start = new NativePoint
+        {
+            X = (int)Math.Round((origin.X + view.ActualWidth / 3) * scale),
+            Y = (int)Math.Round((origin.Y + (loading() ? LoadingBarHeight + 1 : 1) * zoom()) * scale),
+        };
+        var height = Math.Max(1, (int)Math.Round(TopRows * zoom() * scale));
+        if (!ClientToScreen(hwnd, ref start)) return;
+        var width = (int)Math.Round(view.ActualWidth / 3 * scale);
+        foreach (var x in new[] { start.X, start.X + width / 2, start.X + width - 1 })
+        {
+            var under = WindowFromPoint(new NativePoint { X = x, Y = start.Y });
+            if (under == IntPtr.Zero || GetAncestor(under, GetAncestorRoot) != hwnd)
+            {
+                RetryTopRead(top);
+                return;
+            }
+        }
+        top.Busy = true;
+        var generation = top.Generation;
+        _ = System.Threading.Tasks.Task.Run(() => ScreenPixels.Block(start.X, start.Y, width, height)).ContinueWith(read =>
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                top.Busy = false;
+                if (generation == top.Generation && top.Unsure && read.IsCompletedSuccessfully && read.Result is { } pixels)
+                {
+                    if (PageColor.AlongTop(pixels, width) is { } rgb)
+                    {
+                        top.FromScreen = true;
+                        apply(rgb);
+                    }
+                    // A photo: the page's own guess, which holds still.
+                    else if (top.FromScreen)
+                    {
+                        top.FromScreen = false;
+                        if (top.Guess is { } guess) apply(guess);
+                    }
+                }
+                if (top.Again)
+                {
+                    top.Again = false;
+                    if (top.Unsure) ReadTop(top, view, zoom, loading, shown, apply);
+                }
+            }));
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ClientToScreen(IntPtr hwnd, ref NativePoint point);
 
     /// <summary>
     /// The parts of each shown bar the window drags by: either side of the address, from the buttons before it, and to
@@ -513,33 +689,82 @@ public sealed partial class MainWindow
               && !(parseFloat(p.height) < thin));
             return [...covering, own];
           };
+          // The page's CSS colour comes first ("if the page's css reports a background color we should use that first
+          // (not something we've calculated)", 2026-12-08): pictures and videos scrolling past under the top are
+          // content, looked through to the colour behind them, as words are (devouringdetails.com's videos turned the bar
+          // black and its pictures orange). Only where the page's surface itself is drawn is the colour unsure: a
+          // canvas, picture, frame, PDF viewer or background image across a third of the page or more, on a page that
+          // doesn't scroll (an app: Figma's WebGL canvas, Outlook's theme) or fixed in place over one. Its CSS colour
+          // is then one nobody sees ("why?", Outlook's blue under its theme; "see figma", black under its canvas,
+          // 2026-12-07): it's a first guess, and Drift reads the pixels off the screen (ScreenPixels). So is a colour
+          // a filter changes (inverted, hue-turned: a dark mode made by filter) or that blends with what's under it.
+          const drawnTags = /^(canvas|img|svg|iframe|embed|object)$/;
+          const recolours = (s) => /invert|hue-rotate|sepia|grayscale|saturate|brightness|contrast/.test(s.filter)
+            || s.mixBlendMode !== 'normal';
+          const filtered = (el) => {
+            for (let e = el; e; e = e.parentElement) if (recolours(getComputedStyle(e))) return true;
+            return false;
+          };
+          // Fixed in place, itself or by what it's in.
+          const pinned = (el) => {
+            for (let e = el; e; e = e.parentElement) if (getComputedStyle(e).position === 'fixed') return true;
+            return false;
+          };
+          // The bar runs the page's whole width, so its colour is only ever taken from something that does too (90% of
+          // it or more): a header, a full-width section, the page. A button, a card or a centred column passing under the
+          // top is looked through ("shouldnt be orange": devouringdetails.com's Register Now, 2026-12-08).
+          const across = 0.9;
+          // [colour, unsure].
           const colourAt = (x) => {
-            for (const el of document.elementsFromPoint(x, 1))
+            const scroller = document.scrollingElement || document.documentElement;
+            const app = scroller.scrollHeight <= innerHeight + 1;
+            const pageWidth = document.documentElement.clientWidth || innerWidth;
+            let unsure = false;
+            for (const el of document.elementsFromPoint(x, 1)) {
+              const box = el.getBoundingClientRect();
+              const surface = box.width >= innerWidth / 3 && box.height >= thin && (app || pinned(el));
+              if (surface && drawnTags.test(el.localName)) unsure = true;
+              if (box.width < pageWidth * across) continue;
               for (const style of layers(el)) {
+                if (surface && style.backgroundImage !== 'none') unsure = true;
                 const c = style.backgroundColor;
                 const d = painted(c);
                 const alpha = d ? d[3] * (parseFloat(style.opacity) || 0) : 0;
                 if (alpha < 128) continue;
-                if (alpha >= 230) return rgb(d);
-                return rgb(painted(c, pageColour()));
+                unsure = unsure || filtered(el);
+                if (alpha >= 230) return [rgb(d), unsure];
+                return [rgb(painted(c, pageColour())), unsure];
               }
-            return pageColour();
+            }
+            return [pageColour(), unsure || filtered(document.body)];
           };
           // Not before the page first paints (or, hidden and so never painting, has parsed): till then its stylesheets
           // may not have loaded, and a dark page would read as white for a moment.
           let ready = false;
           // The colour last sent, and the one last seen (they differ while a change is held back).
+          // Each is ':' and the colour, or '?:' and the guess when it's unsure.
           let sent = '', seen = '', changedAt = -1000, held = 0;
-          const send = (c) => { if (c !== sent) { sent = c; post(token + ':color:' + c); } };
+          const send = (c) => { if (c !== sent) { sent = c; post(token + ':color' + c); } };
           // A change shows at once, in the same frame as the page's, unless it comes within 50ms of the last one (fast
           // scrolling past a page's coloured sections): then it waits for 50ms with no change and shows the latest, so
           // the bar doesn't flash through each ("if two changes happen consecutively within 100ms, it should wait till
           // there's been no change after 100ms and then reflect the latest change", 2026-12-07; then 50ms, "a bit more
           // reactive"). Slower scrolling updates as it goes.
+          // Unsure, the same guess goes to Drift again for it to read the screen again, but only after something you did
+          // (scrolling past a picture, panning a canvas, clicking, resizing, coming back to the page): never for the
+          // page's own changes (a slideshow moving on, an animated background, Stripe's), or the bar changed with each
+          // ("its a slideshow", Ecobank's, 2026-12-08).
+          let poked = false;
           const look = () => {
             if (!ready || !document.documentElement || !document.body) return;
-            const c = colourAt(Math.round(innerWidth / 2));
-            if (c === seen) return;
+            const [colour, unsure] = colourAt(Math.round(innerWidth / 2));
+            const c = (unsure ? '?:' : ':') + colour;
+            const yours = poked;
+            poked = false;
+            if (c === seen) {
+              if (unsure && yours && !held) post(token + ':color' + c);
+              return;
+            }
             const now = performance.now(), quick = now - changedAt < 50;
             seen = c;
             changedAt = now;
@@ -557,20 +782,22 @@ public sealed partial class MainWindow
             queued = true;
             requestAnimationFrame(() => { queued = false; look(); });
           };
-          const go = () => { ready = true; soon(); };
+          // A look after something you did (or the page arriving).
+          const poke = () => { poked = true; soon(); };
+          const go = () => { ready = true; poke(); };
           // Its first paint, often well before a heavy page's DOMContentLoaded.
           try { new PerformanceObserver(go).observe({ type: 'paint', buffered: true }); } catch { }
           addEventListener('DOMContentLoaded', go);
           addEventListener('load', go);
-          addEventListener('scroll', soon, { passive: true, capture: true });
-          addEventListener('resize', soon);
-          matchMedia('(prefers-color-scheme: dark)').addEventListener('change', soon);
+          addEventListener('scroll', poke, { passive: true, capture: true });
+          addEventListener('resize', poke);
+          matchMedia('(prefers-color-scheme: dark)').addEventListener('change', poke);
           // A page come back from the back/forward cache: the bar has had another page's colour since.
-          addEventListener('pageshow', (e) => { if (e.persisted) { sent = seen = ''; soon(); } });
+          addEventListener('pageshow', (e) => { if (e.persisted) { sent = seen = ''; poke(); } });
           // A tab shown again; an app's own navigation (no new document), which can change the whole page.
-          document.addEventListener('visibilitychange', soon);
-          addEventListener('popstate', soon);
-          try { navigation.addEventListener('navigatesuccess', soon); } catch { }
+          document.addEventListener('visibilitychange', poke);
+          addEventListener('popstate', poke);
+          try { navigation.addEventListener('navigatesuccess', poke); } catch { }
           // A theme switched by a class or attribute on <html> or <body>, a stylesheet arriving, a header drawn in
           // later: what changes in the page.
           const watch = () => new MutationObserver(soon).observe(document.documentElement, { attributes: true, childList: true, subtree: true });
@@ -578,6 +805,9 @@ public sealed partial class MainWindow
           // A colour that changes with nothing in the page changing (a CSS transition, a canvas): a look every second
           // while the page is seen.
           setInterval(() => { if (document.visibilityState === 'visible') look(); }, 1000);
+          // A canvas panned or zoomed (Figma's, a map's), which neither scrolls nor changes the page.
+          addEventListener('wheel', poke, { passive: true, capture: true });
+          addEventListener('pointerup', poke, { capture: true });
         })();
         """;
 }

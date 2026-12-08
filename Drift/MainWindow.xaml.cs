@@ -1551,6 +1551,7 @@ public sealed partial class MainWindow : Window
         _peekZoom = 1;
         // Its bar (PageBars.cs) starts in the card's colour, loading, till its page says otherwise.
         _peekColor = null;
+        ForgetPeekTop();
         _peekLoading = true;
         ShowPeekBar();
 
@@ -2708,11 +2709,13 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        // The colour along the page's top, for the bar over it (PageBars.cs).
-        if (command.StartsWith("color:", StringComparison.Ordinal))
+        // The colour along the page's top, for the bar over it (PageBars.cs); "color?:" a guess, the page unsure of it.
+        if (command.StartsWith("color:", StringComparison.Ordinal) || command.StartsWith("color?:", StringComparison.Ordinal))
         {
-            if (source is not null) OnPageColor(source, command["color:".Length..]);
-            else OnPeekColor(command["color:".Length..]);
+            var unsure = command[5] == '?';
+            var css = command[(unsure ? "color?:" : "color:").Length..];
+            if (source is not null) OnPageColor(source, css, unsure);
+            else OnPeekColor(css, unsure);
             return;
         }
 
