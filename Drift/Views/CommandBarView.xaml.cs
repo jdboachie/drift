@@ -1,7 +1,7 @@
 
 namespace Drift;
 
-/// <summary>The command bar (CommandBarView.xaml); CommandBar.cs and AskAiBar.cs run it.</summary>
+/// <summary>The command bar (CommandBarView.xaml); CommandBar.cs and SiteSearchBar.cs run it.</summary>
 public sealed partial class CommandBarView : Microsoft.UI.Xaml.Controls.UserControl
 {
     public CommandBarView() => InitializeComponent();

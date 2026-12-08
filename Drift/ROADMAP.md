@@ -114,6 +114,11 @@ miss it. Items marked "check" haven't been confirmed in Drift.
   (2026-12-07), which keep the tabs in the sidebar.
 - **The page bar on the window** (the prototype's "on the window" variant, which the user liked
   too): one bar across the top of the window over every page, instead of one per page.
+- **Ask AI in the command bar**, taken out 2026-12-08 when "@chatgpt", "@claude" and "@gemini" came
+  (they open the AI's own site): Tab sent what you'd typed to the Claude Code or Codex on this PC
+  and the answer streamed in under the field, taking follow-ups, Esc stopping it; Settings › AI
+  chose which was asked first and its model. All of it is in 1da0872 (AskAiBar.cs, AiSessions.cs,
+  Core/AskAi.cs, AskAiTests.cs, the AI page in Settings, the bar's answer card).
 
 ## Probably handled by WebView2 (check)
 

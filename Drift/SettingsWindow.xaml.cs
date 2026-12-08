@@ -83,11 +83,6 @@ public sealed partial class SettingsWindow : Window
             ShowDefaultBrowser();
             // A Profile may have been made, renamed or deleted in Drift meanwhile.
             if (AccountsPage.Visibility == Visibility.Visible) ShowProfiles();
-            if (_aiRecheck && AiPage.Visibility == Visibility.Visible)
-            {
-                _aiRecheck = false;
-                _ = ShowAiAsync();
-            }
         };
         Extensions.Changed += Extensions_Changed;
         ShowPage("general");
@@ -115,8 +110,6 @@ public sealed partial class SettingsWindow : Window
         PasswordsToggle.IsOn = settings.SavePasswords;
         AutofillToggle.IsOn = settings.Autofill;
         SignInToggle.IsOn = settings.MicrosoftSignIn;
-        AskTabToggle.IsOn = settings.AskAiWithTab;
-        AskFirstCombo.SelectedIndex = settings.AskFirst == AiProvider.Claude ? 0 : 1;
         ClearRangeCombo.SelectedIndex = 1;
         var keep = DownloadArchive.Choices.ToList().IndexOf(settings.KeepDownloadsDays);
         KeepDownloadsCombo.SelectedIndex = keep >= 0 ? keep : DownloadArchive.Choices.ToList().IndexOf(DownloadArchive.DefaultDays);
@@ -157,7 +150,6 @@ public sealed partial class SettingsWindow : Window
             ShowProfiles();
         }
         TabsPage.Visibility = page == "tabs" ? Visibility.Visible : Visibility.Collapsed;
-        AiPage.Visibility = page == "ai" ? Visibility.Visible : Visibility.Collapsed;
         ShortcutsPage.Visibility = page == "shortcuts" ? Visibility.Visible : Visibility.Collapsed;
         ExtensionsPage.Visibility = page == "extensions" ? Visibility.Visible : Visibility.Collapsed;
         PrivacyPage.Visibility = page == "privacy" ? Visibility.Visible : Visibility.Collapsed;
@@ -167,7 +159,6 @@ public sealed partial class SettingsWindow : Window
             ShowPrivacyProfiles();
             _ = ShowPermissionsAsync();
         }
-        if (page == "ai") _ = ShowAiAsync();
     }
 
     // ───────────────────────── Downloads ─────────────────────────
@@ -962,106 +953,4 @@ public sealed partial class SettingsWindow : Window
         Settings.Update(s => s.Shortcuts.Clear());
         foreach (var action in Settings.Actions) ShowShortcut(action);
     }
-
-    // ───────────────────────── AI ─────────────────────────
-
-    private static readonly string[] ClaudeModels = ["sonnet", "opus", "haiku"];
-    private static readonly string[] CodexFallbackModels = ["gpt-6-luna", "gpt-6-sol", "gpt-6-astra"];
-
-    /// <summary>Asks each CLI whether it's there and signed in, and Codex which models you have.</summary>
-    private async System.Threading.Tasks.Task ShowAiAsync()
-    {
-        _loading = true;
-        FillModels(ClaudeModelCombo, ClaudeModels, Settings.Current.ClaudeModel);
-        FillModels(CodexModelCombo, CodexFallbackModels, Settings.Current.CodexModel);
-        _loading = false;
-        ClaudeRow.Description = CodexRow.Description = "Checking…";
-        ClaudeAction.Visibility = CodexAction.Visibility = Visibility.Collapsed;
-
-        var claude = AiReadinessCheck.CheckAsync(AiProvider.Claude);
-        var codex = AiReadinessCheck.CheckAsync(AiProvider.Codex);
-        ShowReadiness(AiProvider.Claude, await claude);
-        var codexReady = await codex;
-        ShowReadiness(AiProvider.Codex, codexReady);
-        if (codexReady == AiReadiness.Ready && await AiReadinessCheck.CodexModelsAsync() is { Count: > 0 } models)
-        {
-            _loading = true;
-            FillModels(CodexModelCombo, models, Settings.Current.CodexModel);
-            _loading = false;
-        }
-    }
-
-    private void ShowReadiness(AiProvider provider, AiReadiness readiness)
-    {
-        AiReadinessCheck.Known[provider] = readiness;
-        var (row, action) = provider == AiProvider.Claude ? (ClaudeRow, ClaudeAction) : (CodexRow, CodexAction);
-        row.Description = readiness switch
-        {
-            AiReadiness.Ready => "Ready",
-            AiReadiness.SignedOut => "Not signed in",
-            _ => "Not installed",
-        };
-        action.Content = readiness == AiReadiness.Missing ? "Get it" : "Sign in";
-        action.Visibility = readiness == AiReadiness.Ready ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private static void FillModels(ComboBox combo, IEnumerable<string> models, string current)
-    {
-        var list = models.ToList();
-        if (!list.Contains(current)) list.Insert(0, current);
-        combo.Items.Clear();
-        foreach (var model in list) combo.Items.Add(new ComboBoxItem { Content = AiNames.Model(model), Tag = model });
-        combo.SelectedIndex = list.IndexOf(current);
-    }
-
-    private void AiModelCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading || sender is not ComboBox { SelectedItem: ComboBoxItem { Tag: string model } } combo) return;
-        if (combo == ClaudeModelCombo) Settings.Update(s => s.ClaudeModel = model);
-        else Settings.Update(s => s.CodexModel = model);
-    }
-
-    private void AskTabToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (_loading || AskTabToggle.IsOn == Settings.Current.AskAiWithTab) return;
-        Settings.Update(s => s.AskAiWithTab = AskTabToggle.IsOn);
-    }
-
-    private void AskFirstCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading || AskFirstCombo.SelectedIndex < 0) return;
-        Settings.Update(s => s.AskFirst = AskFirstCombo.SelectedIndex == 0 ? AiProvider.Claude : AiProvider.Codex);
-    }
-
-    /// <summary>
-    /// "Sign in": a terminal running the CLI's own sign-in, which opens your browser; Drift never
-    /// sees the sign-in. "Get it": the install instructions. Checked again when you come back.
-    /// </summary>
-    private async void AiAction_Click(object sender, RoutedEventArgs e)
-    {
-        var provider = (sender as FrameworkElement)?.Tag as string == "Codex" ? AiProvider.Codex : AiProvider.Claude;
-        if (AiLocator.Find(provider) is not { } exe)
-        {
-            var page = provider == AiProvider.Claude
-                ? "https://code.claude.com/docs/en/setup"
-                : "https://developers.openai.com/codex/cli";
-            await Launcher.LaunchUriAsync(new Uri(page));
-            return;
-        }
-        var args = provider == AiProvider.Claude ? "auth login" : "login";
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe",
-                Arguments = $"/k \"\"{exe}\" {args}\"",
-                UseShellExecute = true,
-            });
-        }
-        catch { }
-        _aiRecheck = true;
-    }
-
-    // Back from signing in: check again.
-    private bool _aiRecheck;
 }

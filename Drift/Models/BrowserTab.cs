@@ -260,6 +260,9 @@ public sealed class BrowserTab : INotifyPropertyChanged, IFolderTab
     /// </summary>
     public Uri? PendingUri { get; set; }
 
+    /// <summary>Request headers to go with PendingUri when it loads (Gemini's question, SiteSearch.QueryHeader).</summary>
+    public string? PendingHeaders { get; set; }
+
     /// <summary>The address the tab is on, or will be on once it loads (a stand-in's, the page it stands for: TabHistory).</summary>
     public string? Url => PendingUri?.ToString() ?? TabHistory.Real(Source) ?? LastUrl;
 

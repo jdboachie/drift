@@ -114,7 +114,6 @@ public sealed partial class MainWindow
         if (!wasOpen) _clipboardItem = null;
         // Over a page in full screen it couldn't be seen: the page leaves full screen, as Chrome's does for Ctrl+T.
         LeavePageFullScreen(askPage: true);
-        LeaveAskMode(restoreQuestion: false);
         LeaveSiteSearch();
         _commandFolder = null;
         _commandSplitWith = null;
@@ -134,7 +133,6 @@ public sealed partial class MainWindow
         CommandLayer.Box.Focus(FocusState.Keyboard);
         CommandLayer.Box.SelectAll();
         if (!wasOpen) ReadClipboard();
-        if (!wasOpen) WarmAskAi();
 
         // With Windows' animation effects off, the spring jumps and only the fade is left.
         if (!wasOpen && animate)
@@ -155,7 +153,6 @@ public sealed partial class MainWindow
     {
         if (!_commandBarOpen) return;
         _commandBarOpen = false;
-        LeaveAskMode(restoreQuestion: false);
         LeaveSiteSearch();
         _suggestCancel?.Cancel();
         _suggestions.Clear();
@@ -197,12 +194,6 @@ public sealed partial class MainWindow
             return;
         }
         _programmaticText = null;
-        // Asking a follow-up: nothing to suggest or complete.
-        if (_askMode)
-        {
-            _typed = text;
-            return;
-        }
         // Searching a site: what's typed is the search, nothing to complete.
         if (_siteSearch is not null)
         {
@@ -246,11 +237,6 @@ public sealed partial class MainWindow
 
     internal void CommandBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (_askMode && AskKeyDown(e.Key))
-        {
-            e.Handled = true;
-            return;
-        }
         if (_siteSearch is not null && (e.Key == VirtualKey.Escape
             || (e.Key == VirtualKey.Back && CommandLayer.Box.Text.Length == 0)))
         {
@@ -279,8 +265,7 @@ public sealed partial class MainWindow
                 CloseCommandBar();
                 break;
             case VirtualKey.Tab:
-                // Sends what's typed to AI (AskAiBar.cs); with that off, takes the completion, like
-                // Right. Never moves focus to whatever is under the bar.
+                // Takes the completion, like Right. Never moves focus to whatever is under the bar.
                 e.Handled = true;
                 if (_siteSearch is not null) { }
                 // Picking a site after "@": Tab takes the highlighted one, as Enter does.
@@ -289,7 +274,6 @@ public sealed partial class MainWindow
                     if (_highlight >= 0 && _highlight < _commandItems.Count && _commandItems[_highlight].SiteSearch is { } picked)
                         EnterSiteSearch(picked);
                 }
-                else if (Settings.Current.AskAiWithTab) AskAi();
                 else if (CommandLayer.Box.SelectionLength > 0) CommandLayer.Box.Select(CommandLayer.Box.Text.Length, 0);
                 break;
         }
@@ -349,7 +333,6 @@ public sealed partial class MainWindow
             if (!_suggestions.ContainsKey(query) && !query.Contains("://")) FetchSuggestions(query);
         }
         ShowCommandItems(items, highlight);
-        UpdateAskHint();
     }
 
     /// <summary>Empty: a link you've copied, the tabs you were last on, then the pages you visit most.</summary>
@@ -990,7 +973,9 @@ public sealed partial class MainWindow
         var input = CommandLayer.Box.Text.Trim();
         var uri = _siteSearch is { } searching ? searching.UrlFor(input)
             : item?.Uri ?? (input.Length > 0 ? ToUri(input) : null);
-        var newTab = _commandNewTab || _active is null;
+        // An AI is asked in a new tab of its own, always ("Always a new tab", 2026-12-08).
+        var newTab = _commandNewTab || _active is null || _siteSearch is { Asks: true };
+        var headers = _siteSearch?.HeadersFor(input);
         // Still there? It may have been deleted while the bar was open.
         var folder = _commandFolder is { } f && _folderTree.AllFolders.Contains(f) ? f : null;
         _splitComing = splitWith is not null && uri is not null;
@@ -1000,15 +985,15 @@ public sealed partial class MainWindow
         if (splitWith is not null)
         {
             // "Add Split View": the new page on the right of the tab it was for.
-            var opened = await CreateTabAsync(uri, TabPlace.Regular, activate: false);
+            var opened = await CreateTabAsync(uri, TabPlace.Regular, activate: false, headers: headers);
             SplitBeside(splitWith, opened);
             opened.View.Focus(FocusState.Programmatic);
         }
         else if (newTab)
         {
             var opened = folder is not null
-                ? await CreateTabAsync(uri, TabPlace.Folder, activate: true, folder: folder)
-                : await CreateTabAsync(uri, TabPlace.Regular, activate: true);
+                ? await CreateTabAsync(uri, TabPlace.Folder, activate: true, folder: folder, headers: headers)
+                : await CreateTabAsync(uri, TabPlace.Regular, activate: true, headers: headers);
             opened.View.Focus(FocusState.Programmatic);
         }
         else

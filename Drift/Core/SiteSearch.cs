@@ -12,8 +12,20 @@ namespace Drift;
 /// </summary>
 /// <param name="Host">The site, without "www.": what's typed is matched against it.</param>
 /// <param name="Template">Its search page, with {searchTerms} where the query goes (OpenSearch's form).</param>
-public sealed record SiteSearch(string Name, string Host, string Template)
+/// <param name="Asks">An AI ("Ask Claude"), asked in a new tab of its own, first after "@".</param>
+/// <param name="QueryHeader">
+/// For a site that takes the query in a request header rather than its address (Gemini's, the one Chrome's
+/// own @gemini sends: its address takes none, "?q=" and "?prompt=" ignored, 2026-12-08), the header's name.
+/// </param>
+public sealed record SiteSearch(string Name, string Host, string Template, bool Asks = false, string? QueryHeader = null)
 {
+    /// <summary>The request header the query goes in ("X-Omnibox-Gemini: why is the sky blue"), if it goes in one.</summary>
+    public string? HeadersFor(string query)
+    {
+        query = string.Join(' ', query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return QueryHeader is null || query.Length == 0 ? null : $"{QueryHeader}: {query}";
+    }
+
     public Uri UrlFor(string query)
     {
         query = query.Trim();
@@ -52,6 +64,11 @@ public static partial class SiteSearches
         new("Spotify", "open.spotify.com", "https://open.spotify.com/search/{searchTerms}"),
         new("Apple Music", "music.apple.com", "https://music.apple.com/us/search?term={searchTerms}"),
         new("LinkedIn", "linkedin.com", "https://www.linkedin.com/search/results/all/?keywords={searchTerms}"),
+        // The AIs ("@claude why is the sky blue"), each taking the question as Chrome's omnibox gives it: ChatGPT
+        // sends it; Claude and Gemini put it in their box, for you to send ("leave it filled", 2026-12-08).
+        new("ChatGPT", "chatgpt.com", "https://chatgpt.com/?q={searchTerms}", Asks: true),
+        new("Claude", "claude.ai", "https://claude.ai/new?q={searchTerms}", Asks: true),
+        new("Gemini", "gemini.google.com", "https://gemini.google.com/prompt", Asks: true, QueryHeader: "X-Omnibox-Gemini"),
     ];
 
     /// <summary>
@@ -78,7 +95,7 @@ public static partial class SiteSearches
 
     /// <summary>
     /// "@" and what follows it: the sites whose name or address starts with it (all of them for
-    /// nothing), the ones you visit most first, then by name.
+    /// nothing), the AIs first, then the ones you visit most, then by name.
     /// </summary>
     public static List<SiteSearch> Filter(string typed, IEnumerable<SiteSearch> sites, Func<string, double> visits)
     {
@@ -87,7 +104,8 @@ public static partial class SiteSearches
         return sites
             .Where(s => t.Length == 0 || s.Host.StartsWith(t, StringComparison.Ordinal)
                 || s.Name.Replace(" ", "").StartsWith(t.Replace(" ", ""), StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(s => visits(s.Host))
+            .OrderByDescending(s => s.Asks)
+            .ThenByDescending(s => visits(s.Host))
             .ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }

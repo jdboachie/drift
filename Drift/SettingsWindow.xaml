@@ -45,13 +45,6 @@
                     <TextBlock Text="Tabs" FontSize="12" HorizontalAlignment="Center" />
                 </StackPanel>
             </RadioButton>
-            <RadioButton Style="{StaticResource SettingsTabStyle}" GroupName="SettingsPages" Tag="ai"
-                         AutomationProperties.Name="AI" Checked="Page_Checked">
-                <StackPanel Spacing="3">
-                    <FontIcon Glyph="&#xF4A5;" FontSize="18" />
-                    <TextBlock Text="AI" FontSize="12" HorizontalAlignment="Center" />
-                </StackPanel>
-            </RadioButton>
             <RadioButton Style="{StaticResource SettingsTabStyle}" GroupName="SettingsPages" Tag="shortcuts"
                          AutomationProperties.Name="Shortcuts" Checked="Page_Checked">
                 <StackPanel Spacing="3">
@@ -341,41 +334,6 @@
                                 </local:SettingsRow>
                             </local:SettingsGroup>
                         </StackPanel>
-                    </StackPanel>
-
-                    <!-- AI: Ask AI in the command bar (AskAiBar.cs), with the Claude Code or Codex you have. -->
-                    <StackPanel x:Name="AiPage" Spacing="12" Visibility="Collapsed">
-                        <TextBlock Style="{StaticResource SettingsIntroStyle}"
-                                   Text="Ask AI right from the command bar. Drift uses Claude Code or Codex, if you have them on this PC." />
-                        <local:SettingsGroup>
-                            <local:SettingsRow Header="Press Tab in the command bar to ask AI">
-                                <ToggleSwitch x:Name="AskTabToggle" Toggled="AskTabToggle_Toggled" />
-                            </local:SettingsRow>
-                            <local:SettingsRow Header="Ask first" Description="If it isn't ready, Drift asks the other">
-                                <ComboBox x:Name="AskFirstCombo" Width="160" SelectionChanged="AskFirstCombo_SelectionChanged">
-                                    <ComboBoxItem Content="Claude" />
-                                    <ComboBoxItem Content="Codex" />
-                                </ComboBox>
-                            </local:SettingsRow>
-                        </local:SettingsGroup>
-                        <local:SettingsGroup>
-                            <local:SettingsRow x:Name="ClaudeRow" Header="Claude" Description="Checking…">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button x:Name="ClaudeAction" Visibility="Collapsed" Click="AiAction_Click" Tag="Claude" />
-                                    <ComboBox x:Name="ClaudeModelCombo" Width="160" AutomationProperties.Name="Claude model"
-                                              SelectionChanged="AiModelCombo_SelectionChanged" />
-                                </StackPanel>
-                            </local:SettingsRow>
-                        </local:SettingsGroup>
-                        <local:SettingsGroup>
-                            <local:SettingsRow x:Name="CodexRow" Header="Codex" Description="Checking…">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button x:Name="CodexAction" Visibility="Collapsed" Click="AiAction_Click" Tag="Codex" />
-                                    <ComboBox x:Name="CodexModelCombo" Width="160" AutomationProperties.Name="Codex model"
-                                              SelectionChanged="AiModelCombo_SelectionChanged" />
-                                </StackPanel>
-                            </local:SettingsRow>
-                        </local:SettingsGroup>
                     </StackPanel>
 
                     <!-- Shortcuts -->

@@ -729,10 +729,11 @@ public sealed partial class MainWindow : Window
     /// <param name="icon">The icon you chose for it (Change icon…).</param>
     /// <param name="forPage">A page's own window (OpenTabForPage): handed to the page, which says where it goes.</param>
     /// <param name="openedFrom">The tab whose link opened it (BrowserTab.OpenedFrom).</param>
+    /// <param name="headers">Request headers for its first page (Gemini's question, SiteSearch.QueryHeader).</param>
     private async Task<BrowserTab> CreateTabAsync(Uri uri, TabPlace place, bool activate,
         bool deferLoad = false, string? title = null, Uri? home = null, int? index = null, TabFolder? folder = null,
         string? name = null, string? icon = null, CoreWebView2NewWindowRequestedEventArgs? forPage = null,
-        BrowserTab? openedFrom = null, EngineProfile? engine = null, TabHistory? history = null)
+        BrowserTab? openedFrom = null, EngineProfile? engine = null, TabHistory? history = null, string? headers = null)
     {
         if (place == TabPlace.Folder && folder is null) place = TabPlace.Pinned;
         // A list to come back with, if it ends on this page (a pinned tab put back on its home page starts afresh).
@@ -746,6 +747,7 @@ public sealed partial class MainWindow : Window
             Title = string.IsNullOrWhiteSpace(title) ? uri.Host : title,
             HomeUri = place == TabPlace.Regular || folder is { IsPinned: false } ? null : (home ?? uri),
             PendingUri = forPage is null ? uri : null,
+            PendingHeaders = forPage is null ? headers : null,
             IsUnloaded = deferLoad,
             Name = name,
             OpenedFrom = openedFrom is null ? null : new WeakReference<BrowserTab>(openedFrom),
@@ -845,6 +847,15 @@ public sealed partial class MainWindow : Window
             return;
         }
         tab.PendingHistory = null;
+        var headers = tab.PendingHeaders;
+        tab.PendingHeaders = null;
+        if (headers is not null)
+        {
+            tab.AppNavigation = uri;
+            var core = tab.View.CoreWebView2;
+            core.NavigateWithWebResourceRequest(core.Environment.CreateWebResourceRequest(uri.AbsoluteUri, "GET", null, headers));
+            return;
+        }
         Navigate(tab, uri);
     }
 
@@ -2759,8 +2770,6 @@ public sealed partial class MainWindow : Window
     /// <summary>What each shortcut does (Settings.Actions), from the app or a page.</summary>
     private void RunAction(string id)
     {
-        // In an answer, Ctrl+Shift+C copies the answer rather than the page's link.
-        if (id == "copyurl" && CopyAskAnswer()) return;
         switch (id)
         {
             case "newtab":

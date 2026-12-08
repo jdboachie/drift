@@ -196,6 +196,10 @@ Same split as Arc: an unmodified engine with your own UI on top.
   site data, saved passwords) in `Profile`, plus `session.json`, `settings.json`, `history.json`,
   `downloads.json`, site icons, and `Extensions` (the downloaded ad blocker).
   What you type in the command bar is sent to Google for suggestions, as in Chrome and Arc.
+- **Ask an AI** from the command bar: "@chatgpt", "@claude" or "@gemini" and a question (or type
+  "claude" and pick Ask Claude) opens it in a new tab with the question in its box, signed in as you.
+  ChatGPT sends it; Claude and Gemini wait for you to press Enter. Sites are searched the same way
+  ("@youtube cats"), and after "@" alone the AIs come first.
 - Back, forward, reload; Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+L, Ctrl+Tab, Ctrl+1–9, Ctrl+J,
   Ctrl+H, Ctrl+Shift+N, Ctrl+Alt+N, Esc
 - Ctrl+S (or the sidebar button) hides the sidebar; hover the window's left edge to bring it back as a

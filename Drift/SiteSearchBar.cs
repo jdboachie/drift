@@ -13,7 +13,8 @@ namespace Drift;
 /// <summary>
 /// Searching a site from the command bar, as in Edge: type "youtube.com" (or "yout"), and a
 /// "Search YouTube" row comes up; Enter on it puts YouTube in a chip at the start of the field, and
-/// what you type then is searched on YouTube. Backspace in the empty field, or Esc, goes back to
+/// what you type then is searched on YouTube. The AIs are asked the same way ("@claude why is the sky
+/// blue", or "claude", then "Ask Claude"), always in a new tab. Backspace in the empty field, or Esc, goes back to
 /// searching as usual. The sites are a built-in few (SiteSearch.cs) and any you visit that say how
 /// to search them (an OpenSearch description, as browsers have always learned them).
 /// </summary>
@@ -48,10 +49,13 @@ public sealed partial class MainWindow
     private static CommandItem SiteSearchRow(SiteSearch site) => new()
     {
         Kind = CommandKind.SiteSearch,
-        Title = $"Search {site.Name}",
+        Title = Prompt(site),
         Site = site.Host,
         SiteSearch = site,
     };
+
+    /// <summary>"Search YouTube", or for an AI "Ask Claude": its row, and the field's placeholder once it's in the chip.</summary>
+    private static string Prompt(SiteSearch site) => site.Asks ? $"Ask {site.Name}" : $"Search {site.Name}";
 
     /// <summary>"Search YouTube" for what's typed, if it names a site, ready to go after the first row.</summary>
     private CommandItem? SiteSearchItem(string query)
@@ -71,7 +75,7 @@ public sealed partial class MainWindow
         _completion = null;
         CommandLayer.SiteChipText.Text = site.Name;
         CommandLayer.SiteChip.Visibility = Visibility.Visible;
-        CommandLayer.Box.PlaceholderText = $"Search {site.Name}";
+        CommandLayer.Box.PlaceholderText = Prompt(site);
         SetCommandText(query);
         _typed = query;
         CommandLayer.Box.Select(query.Length, 0);

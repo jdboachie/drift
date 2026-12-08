@@ -114,9 +114,49 @@ public class SiteSearchTests
         Assert.Contains(SiteSearches.BuiltIn, s => s.Host == "youtube.com");
         foreach (var site in SiteSearches.BuiltIn)
         {
-            Assert.Contains("{searchTerms}", site.Template);
+            // The query in the address, or in a header (Gemini's).
+            Assert.True(site.Template.Contains("{searchTerms}") || site.QueryHeader is not null, site.Name);
             Assert.Equal("https", site.UrlFor("x").Scheme);
         }
+    }
+
+    // ───────────── The AIs: "@claude why is the sky blue" ─────────────
+
+    private static SiteSearch BuiltIn(string name) => SiteSearches.BuiltIn.Single(s => s.Name == name);
+
+    [Fact]
+    public void ChatGPT_and_Claude_take_the_question_in_their_address()
+    {
+        Assert.Equal("https://chatgpt.com/?q=why%20is%20the%20sky%20blue", BuiltIn("ChatGPT").UrlFor("why is the sky blue").AbsoluteUri);
+        Assert.Equal("https://claude.ai/new?q=why%20is%20the%20sky%20blue", BuiltIn("Claude").UrlFor("why is the sky blue").AbsoluteUri);
+        Assert.Null(BuiltIn("Claude").HeadersFor("why is the sky blue"));
+    }
+
+    [Fact]
+    public void Gemini_takes_it_in_a_header_on_one_line()
+    {
+        var gemini = BuiltIn("Gemini");
+        Assert.Equal("https://gemini.google.com/prompt", gemini.UrlFor("why is the sky blue").AbsoluteUri);
+        Assert.Equal("X-Omnibox-Gemini: why is the sky blue", gemini.HeadersFor("  why is\r\nthe sky   blue "));
+        Assert.Null(gemini.HeadersFor(" "));
+    }
+
+    [Fact]
+    public void Asked_nothing_an_AI_opens_a_new_chat()
+    {
+        Assert.Equal("https://claude.ai/", BuiltIn("Claude").UrlFor("").AbsoluteUri);
+        Assert.Equal("https://gemini.google.com/", BuiltIn("Gemini").UrlFor("").AbsoluteUri);
+    }
+
+    [Fact]
+    public void After_an_at_sign_the_AIs_come_first_and_by_name()
+    {
+        var all = SiteSearches.Combine(SiteSearches.BuiltIn, []);
+        var list = SiteSearches.Filter("", all, host => host == "youtube.com" ? 50 : host == "claude.ai" ? 1 : 0);
+        Assert.Equal(new[] { "Claude", "ChatGPT", "Gemini", "YouTube" }, list.Take(4).Select(s => s.Name));
+        Assert.Equal("Gemini", SiteSearches.ParseAt("@gem why", all, _ => 0)?.Site.Name);
+        Assert.Equal("Claude", SiteSearches.ParseAt("@claude why", all, _ => 0)?.Site.Name);
+        Assert.Equal("ChatGPT", SiteSearches.Match("chat", all, _ => 0)?.Name);
     }
 
     // ───────────── "@": picking a site to search by name ─────────────

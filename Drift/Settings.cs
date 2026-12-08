@@ -176,13 +176,6 @@ internal sealed class SettingsData
     public string? VideoOnCpuFor { get; set; }
     /// <summary>The installed uBlock Origin Lite, to find it again.</summary>
     public string? AdBlockExtensionId { get; set; }
-    /// <summary>Tab in the command bar sends what's typed to AI (AskAiBar.cs); off, it takes the completion.</summary>
-    public bool AskAiWithTab { get; set; } = true;
-    /// <summary>Which is asked, if it's ready; the other if not.</summary>
-    public AiProvider AskFirst { get; set; } = AiProvider.Claude;
-    /// <summary>Claude Code's name for the model ("sonnet", "opus", "haiku").</summary>
-    public string ClaudeModel { get; set; } = "sonnet";
-    public string CodexModel { get; set; } = "gpt-6-luna";
     /// <summary>Where downloads are saved; empty, your Downloads folder.</summary>
     public string DownloadFolder { get; set; } = "";
     /// <summary>Finished downloads leave the list after this many days (DownloadArchive); 0 keeps them.</summary>
