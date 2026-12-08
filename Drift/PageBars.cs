@@ -189,8 +189,8 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(bar.ReloadButton, reload);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bar.ReloadButton, reload);
 
-        // Its colours: the page's, or the card's till the page says.
-        var page = color ?? CardColor();
+        // Its colours: the page's, or till the page says, black in dark mode and white in light.
+        var page = color ?? DefaultBarColor();
         var inks = PageBar.InksFor(page);
         bar.RequestedTheme = inks.Dark ? ElementTheme.Dark : ElementTheme.Light;
         // At once, never faded: it changes as often as the page scrolls past a header, and the page under it changes at
@@ -258,8 +258,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The card's own colour (DriftPageBrush), for a page that hasn't said what its is.</summary>
-    private uint CardColor() =>
-        MainCard.Face.Background is SolidColorBrush { Color: var c } ? (uint)((c.R << 16) | (c.G << 8) | c.B) : 0xFFFFFF;
+    private uint DefaultBarColor() => Root.ActualTheme == ElementTheme.Dark ? 0x000000u : 0xFFFFFFu;
 
     private static Windows.UI.Color ColorOf(uint rgb) =>
         Windows.UI.Color.FromArgb(0xFF, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
@@ -661,14 +660,14 @@ public sealed partial class MainWindow
             const d = painted(c);
             return d && d[3] >= 230 ? rgb(d) : null;
           };
-          // The page's own background, under everything.
+          // The page's own background, under everything; with none, black in dark mode and white in light ("it should
+          // be black by default in dark mode and whtie by default in light mode", 2026-12-08).
           const pageColour = () => {
             for (const el of [document.body, document.documentElement]) {
               const c = el && solid(getComputedStyle(el).backgroundColor);
               if (c) return c;
             }
-            const dark = /dark/.test(getComputedStyle(document.documentElement).colorScheme) && matchMedia('(prefers-color-scheme: dark)').matches;
-            return dark ? 'rgb(18, 18, 18)' : 'rgb(255, 255, 255)';
+            return matchMedia('(prefers-color-scheme: dark)').matches ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)';
           };
           // Everything stacked at the point, top first, not just the top one and what it's in: a see-through overlay
           // there (GitHub's loading bar, fixed across the top) isn't inside the header under it ("the web page doesn't
@@ -694,7 +693,8 @@ public sealed partial class MainWindow
           // content, looked through to the colour behind them, as words are (devouringdetails.com's videos turned the bar
           // black and its pictures orange). Only where the page's surface itself is drawn is the colour unsure: a
           // canvas, picture, frame, PDF viewer or background image across a third of the page or more, on a page that
-          // doesn't scroll (an app: Figma's WebGL canvas, Outlook's theme) or fixed in place over one. Its CSS colour
+          // doesn't scroll and in nothing in it that does (an app: Figma's WebGL canvas, Outlook's theme), or fixed in
+          // place over one. Its CSS colour
           // is then one nobody sees ("why?", Outlook's blue under its theme; "see figma", black under its canvas,
           // 2026-12-07): it's a first guess, and Drift reads the pixels off the screen (ScreenPixels). So is a colour
           // a filter changes (inverted, hue-turned: a dark mode made by filter) or that blends with what's under it.
@@ -710,6 +710,17 @@ public sealed partial class MainWindow
             for (let e = el; e; e = e.parentElement) if (getComputedStyle(e).position === 'fixed') return true;
             return false;
           };
+          // In something that scrolls, inside the page: content going by, as on a page that scrolls itself. Apps scroll
+          // their content in a box of their own, the page staying put (Gemini's chat: an answer's picture passing under
+          // the top was read off the screen and turned the bar white over its dark page, "whyyy", 2026-12-08).
+          const scrolled = (el, seen) => {
+            for (let e = el.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+              if (seen.has(e)) return seen.get(e);
+              const y = getComputedStyle(e).overflowY;
+              if ((y === 'auto' || y === 'scroll') && e.scrollHeight > e.clientHeight + 1) { seen.set(e, true); return true; }
+            }
+            return false;
+          };
           // The bar runs the page's whole width, so its colour is only ever taken from something that does too (90% of
           // it or more): a header, a full-width section, the page. A button, a card or a centred column passing under the
           // top is looked through ("shouldnt be orange": devouringdetails.com's Register Now, 2026-12-08).
@@ -720,9 +731,11 @@ public sealed partial class MainWindow
             const app = scroller.scrollHeight <= innerHeight + 1;
             const pageWidth = document.documentElement.clientWidth || innerWidth;
             let unsure = false;
+            const seen = new Map();
             for (const el of document.elementsFromPoint(x, 1)) {
               const box = el.getBoundingClientRect();
-              const surface = box.width >= innerWidth / 3 && box.height >= thin && (app || pinned(el));
+              const surface = box.width >= innerWidth / 3 && box.height >= thin
+                && (pinned(el) || (app && !scrolled(el, seen)));
               if (surface && drawnTags.test(el.localName)) unsure = true;
               if (box.width < pageWidth * across) continue;
               for (const style of layers(el)) {
