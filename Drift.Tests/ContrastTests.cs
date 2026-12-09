@@ -49,11 +49,17 @@ public class ContrastTests
 
     private static (double r, double g, double b, double a) Brush(string theme, string key)
     {
-        var xaml = File.ReadAllText(Path.Combine(RepoRoot(), "Drift", "Styles", "Colors.xaml"));
-        var start = xaml.IndexOf($"x:Key=\"{theme}\"", StringComparison.Ordinal);
-        var match = new Regex($"x:Key=\"{key}\" Color=\"(#[0-9A-Fa-f]{{6,8}})\"").Match(xaml, start);
-        Assert.True(match.Success, $"{key} not found in {theme}");
-        return ParseArgb(match.Groups[1].Value);
+        // In Drift's colours or the kit's.
+        foreach (var file in ComponentRulesTests.ColourFiles())
+        {
+            var xaml = File.ReadAllText(file);
+            var start = xaml.IndexOf($"x:Key=\"{theme}\"", StringComparison.Ordinal);
+            var end = xaml.IndexOf("</ResourceDictionary>", start, StringComparison.Ordinal);
+            var match = new Regex($"x:Key=\"{key}\" Color=\"(#[0-9A-Fa-f]{{6,8}})\"").Match(xaml[..end], start);
+            if (match.Success) return ParseArgb(match.Groups[1].Value);
+        }
+        Assert.Fail($"{key} not found in {theme}");
+        return default;
     }
 
     private static (double r, double g, double b, double a) ParseArgb(string hex)
@@ -86,12 +92,5 @@ public class ContrastTests
     {
         static double Channel(double v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4); }
         return 0.2126 * Channel(c.r) + 0.7152 * Channel(c.g) + 0.0722 * Channel(c.b);
-    }
-
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "DESIGN.md"))) dir = dir.Parent;
-        return dir?.FullName ?? throw new InvalidOperationException("DESIGN.md not found above the test's folder");
     }
 }

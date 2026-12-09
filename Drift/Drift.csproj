@@ -21,7 +21,15 @@
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!-- Without it, `dotnet publish` leaves out the app's compiled XAML (.pri, .xbf) and the published copy
+         can't start. Unpackaged still: this doesn't make an MSIX. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
   </PropertyGroup>
+
+  <!-- The kit (the kit/ submodule): styles and controls shared with Launcher and Clipboard. -->
+  <ItemGroup>
+    <ProjectReference Include="..\kit\Kit\Kit.csproj" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />

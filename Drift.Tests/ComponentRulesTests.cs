@@ -48,7 +48,7 @@ public class ComponentRulesTests
     private static readonly HashSet<string> WindowsColours = ["#FFC42B1C", "#FFC83C31", "#E6FFFFFF"];
 
     /// <summary>
-    /// Colours live in Styles/Colors.xaml. Where a button's template can only take a colour written out (its
+    /// Colours live in Styles/Colors.xaml (or the kit's). Where a button's template can only take a colour written out (its
     /// ButtonBackground and the like), the colour written must be one of Drift's, in the same theme, so it changes
     /// when Colors.xaml does.
     /// </summary>
@@ -85,16 +85,20 @@ public class ComponentRulesTests
     }
 
     private static HashSet<string> ThemeKeys(string theme) =>
-        Theme(theme).Elements().Select(e => (string?)e.Attribute(X + "Key")).OfType<string>().ToHashSet();
+        Theme(theme).SelectMany(t => t.Elements()).Select(e => (string?)e.Attribute(X + "Key")).OfType<string>().ToHashSet();
 
     private static HashSet<string> ThemeColours(string theme) =>
-        Theme(theme).Descendants().SelectMany(e => e.Attributes())
+        Theme(theme).SelectMany(t => t.Descendants()).SelectMany(e => e.Attributes())
             .Where(a => Regex.IsMatch(a.Value, "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"))
             .Select(a => Normalize(a.Value)).ToHashSet();
 
-    private static XElement Theme(string theme) =>
-        XDocument.Load(Path.Combine(Source, "Styles", "Colors.xaml")).Descendants()
-            .Single(e => e.Name.LocalName == "ResourceDictionary" && (string?)e.Attribute(X + "Key") == theme);
+    // Drift's colours and the kit's, which Drift merges first: one set, as the app sees them.
+    private static IEnumerable<XElement> Theme(string theme) =>
+        ColourFiles().Select(file => XDocument.Load(file).Descendants()
+            .Single(e => e.Name.LocalName == "ResourceDictionary" && (string?)e.Attribute(X + "Key") == theme));
+
+    internal static string[] ColourFiles() =>
+        [Path.Combine(Source, "Styles", "Colors.xaml"), Path.Combine(RepoRoot(), "kit", "Kit", "Styles", "Colors.xaml")];
 
     // #RRGGBB is opaque: #FFRRGGBB.
     private static string Normalize(string hex) => (hex.Length == 7 ? "#FF" + hex[1..] : hex).ToUpperInvariant();
@@ -106,7 +110,7 @@ public class ComponentRulesTests
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
                         && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"));
 
-    private static string RepoRoot()
+    internal static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "DESIGN.md"))) dir = dir.Parent;

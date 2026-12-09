@@ -8,9 +8,14 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
-                <!-- Drift's own (Styles/), in this order: each may use what an earlier one defines. -->
+                <!-- The kit's (kit/Kit/Styles/), then Drift's own (Styles/), in this order: each may use what an
+                     earlier one defines. -->
+                <ResourceDictionary Source="ms-appx:///Kit/Styles/Colors.xaml" />
+                <ResourceDictionary Source="ms-appx:///Kit/Styles/Text.xaml" />
+                <ResourceDictionary Source="ms-appx:///Kit/Styles/Buttons.xaml" />
+                <ResourceDictionary Source="ms-appx:///Kit/Styles/Settings.xaml" />
+                <ResourceDictionary Source="ms-appx:///Kit/Styles/Surfaces.xaml" />
                 <ResourceDictionary Source="ms-appx:///Styles/Colors.xaml" />
-                <ResourceDictionary Source="ms-appx:///Styles/Text.xaml" />
                 <ResourceDictionary Source="ms-appx:///Styles/Buttons.xaml" />
                 <ResourceDictionary Source="ms-appx:///Styles/Settings.xaml" />
                 <ResourceDictionary Source="ms-appx:///Styles/Sidebar.xaml" />
