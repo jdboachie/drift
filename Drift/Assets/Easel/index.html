@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<!--
+  An Easel (Easels.cs): a whiteboard in a tab, as Arc's Easels are, on an infinite board.
+  Drift serves this page and each Easel's folder from https://easel.drift.example/ (the Profile's Easels folder):
+  this page is /app/index.html#<id>, the Easel's board /<id>/board.json, its pictures beside it.
+  It talks to Drift with chrome.webview messages:
+    to Drift   {t:'ready',id} once the board's loaded; {t:'save',id,board}; {t:'image',id,name,data} (a data: URL);
+               {t:'open',url,peek} to open a capture's or link's page; {t:'title',id,title};
+               {t:'zoom',id,z} as the board's zoom changes (1 is 100%; Ctrl+0 puts it back).
+    from Drift {t:'init',accent,accentDark,fill}; {t:'capture',src,w,h,url,title,focus}; {t:'rename',title};
+               {t:'icons'} once sites' icons have been copied into the Easel's folder (icon-<host>.png).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Untitled</title>
+<style>
+:root{color-scheme:light;--page:#fff;--ink:#1b1b1b;--sub:#616161;--line:rgba(0,0,0,.09);--hover:rgba(0,0,0,.05);--press:rgba(0,0,0,.08);--pill:rgba(0,0,0,.055);--panel:#f9f9f9;--edge:rgba(0,0,0,.1);--shadow:0 8px 24px rgba(0,0,0,.12),0 1px 3px rgba(0,0,0,.08);--card:#fff;--accent:#005fb8;--bar:#fff;--bar-ink:#1b1b1b;--bar-sub:#616161;--bar-btn:rgba(0,0,0,.05);--bar-btn-hover:rgba(0,0,0,.09);--bar-hover:#f5f5f5;--bar-edge:rgba(0,0,0,.06);--tb-bg:#fff;--tb-ink:rgba(0,0,0,.9);--tb-hover:#f5f5f5;--tb-line:#e6e6e6;--tb-open:#e6e6e6;--tip-shadow:0 0 .5px rgba(0,0,0,.15),0 5px 12px rgba(0,0,0,.13),0 1px 3px rgba(0,0,0,.1);--tb-shadow:0 0 .5px rgba(0,0,0,.18),0 3px 8px rgba(0,0,0,.1),0 1px 3px rgba(0,0,0,.1);--fill:#0078d4;--on-fill:#fff;--guide:#e0307f}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#1c1c1c;--ink:#ececec;--sub:#a0a0a0;--line:rgba(255,255,255,.1);--hover:rgba(255,255,255,.07);--press:rgba(255,255,255,.11);--pill:rgba(255,255,255,.08);--panel:#2c2c2c;--edge:rgba(255,255,255,.1);--shadow:0 8px 24px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.4);--card:#262626;--accent:#99ebff;--bar:#2c2c2c;--bar-ink:#ececec;--bar-sub:#a0a0a0;--bar-btn:rgba(255,255,255,.08);--bar-btn-hover:rgba(255,255,255,.13);--bar-hover:#333;--bar-edge:rgba(255,255,255,.08);--tb-bg:#2c2c2c;--tb-ink:#fff;--tb-hover:#383838;--tb-line:#444;--tb-open:#444;--tip-shadow:0 5px 12px rgba(0,0,0,.35),0 1px 3px rgba(0,0,0,.5),inset 0 .5px 0 rgba(255,255,255,.08),inset 0 0 .5px rgba(255,255,255,.3);--tb-shadow:0 3px 8px rgba(0,0,0,.35),0 1px 3px rgba(0,0,0,.5),inset 0 .5px 0 rgba(255,255,255,.08),inset 0 0 .5px rgba(255,255,255,.3)}}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--page);color:var(--ink);font:14px/1.4 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* Segoe Fluent Icons, as the rest of Drift: each glyph centred in a square box of its own size. */
+.ic{font:16px/1 "Segoe Fluent Icons","Segoe MDL2 Assets";flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px}
+kbd{font:12px "Segoe UI Variable Display","Segoe UI",sans-serif;color:var(--sub);margin-left:auto;padding-left:16px}
+#vp{position:fixed;inset:0;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;cursor:default}
+#vp[data-tool=hand]{cursor:grab}#vp[data-tool=pen],#vp[data-tool=rect],#vp[data-tool=ellipse],#vp[data-tool=arrow]{cursor:crosshair}#vp[data-tool=text]{cursor:text}
+#vp.panning,#vp.panning *{cursor:grabbing!important}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+.o{position:absolute;left:0;top:0}
+.o svg{overflow:visible;display:block}
+.o-pen,.o-arrow{pointer-events:none}
+.hit{fill:none;stroke:transparent;stroke-width:16px;pointer-events:stroke}
+.o-text{line-height:1.3;padding:2px 4px;white-space:pre-wrap;overflow-wrap:break-word;outline:none;border-radius:4px}
+.o-text.editing{user-select:text;-webkit-user-select:text;cursor:text;box-shadow:0 0 0 1px var(--accent)}
+.o-image>img,.o-capture>img{width:100%;height:100%;display:block;pointer-events:none;object-fit:cover}
+.o-image img{border-radius:6px}
+/* As Arc's: a plain picture with 10px corners and a hairline. */
+.o-capture{border-radius:10px;box-shadow:0 0 0 1px var(--line)}.o-capture>img{border-radius:10px}
+/* On hover, its source: the site and title at the bottom (Peek), Copy link and Open in new tab apart in the top corner,
+   as picture tools sit ("corner"). They keep the screen's size at any zoom (--inv, 1 over the zoom); on a capture too
+   small on screen to hold them (small), they sit just outside it, the source under it and the tools beside it. */
+.o-capture .src,.o-capture .tools{position:absolute;display:flex;align-items:center;background:var(--bar);color:var(--bar-ink);box-shadow:0 0 0 1px var(--bar-edge),0 2px 8px rgba(0,0,0,.14);scale:var(--inv,1);opacity:0;translate:0 4px;pointer-events:none;transition:opacity 120ms ease,translate 120ms ease}
+.o-capture .src{left:calc(8px * var(--inv,1));bottom:calc(8px * var(--inv,1));transform-origin:0 100%;max-width:calc(100% / var(--inv,1) - 16px);height:32px;gap:8px;padding:0 12px 0 6px;border-radius:16px;font-size:13px;white-space:nowrap}
+.o-capture .tools{top:calc(8px * var(--inv,1));right:calc(8px * var(--inv,1));transform-origin:100% 0;gap:2px;padding:4px;border-radius:12px}
+.o-capture .tools button{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--bar-sub)}
+.o-capture .tools .ic{font-size:14px;width:14px;height:14px}
+.o-capture .txt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.o-capture .slash{color:var(--bar-sub);padding:0 4px}
+.o-capture .fav{position:relative;flex:none;width:20px;height:20px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#fff;color:#111;box-shadow:0 0 0 1px rgba(0,0,0,.1);font:700 10px Georgia,serif}
+.o-capture .fav img{position:absolute;inset:0;width:100%;height:100%}.o-capture .fav.none img{display:none}
+.o-capture.small .src{left:0;bottom:auto;top:calc(100% + 6px * var(--inv,1));transform-origin:0 0;max-width:300px}
+.o-capture.small .tools{top:0;right:auto;left:calc(100% + 6px * var(--inv,1));transform-origin:0 0}
+.o-capture.small:hover,.o-capture.small:focus-within{z-index:1} /* its source and tools, outside it, over its neighbours */
+.o-capture.small .src::before{content:"";position:absolute;left:0;right:0;top:-8px;height:8px}
+.o-capture.small .tools::before{content:"";position:absolute;top:0;bottom:0;left:-8px;width:8px}
+@media (hover:hover) and (pointer:fine){
+  #vp[data-tool=select]:not(.panning):not(.moving) .o-capture:hover :is(.src,.tools){opacity:1;translate:none;pointer-events:auto;transition:opacity 150ms cubic-bezier(.23,1,.32,1),translate 150ms cubic-bezier(.23,1,.32,1)}
+  .o-capture .src:hover{background:var(--bar-hover)}.o-capture .tools button:hover{background:var(--bar-btn);color:var(--bar-ink)}
+}
+.o-capture:focus-within :is(.src,.tools){opacity:1;translate:none;pointer-events:auto}
+.o-capture .src:active{transform:scale(.98)}.o-capture .tools button:active{background:var(--bar-btn-hover)}
+.o-link .fav{display:grid;place-items:center;flex:none;background:#fff;color:#111;border:1px solid rgba(0,0,0,.15);font:700 10px Georgia,serif;border-radius:4px;width:16px;height:16px}
+.o-link{display:flex;align-items:center;gap:12px;padding:0 14px;border-radius:10px;background:var(--card);box-shadow:0 0 0 1px var(--line)}
+.o-link .fav{width:32px;height:32px;font-size:16px;border-radius:8px}
+.o-link .lt{display:flex;flex-direction:column;overflow:hidden}
+.o-link .t1{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.o-link .t2{font-size:12px;color:var(--sub)}
+#empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;color:var(--sub);pointer-events:none;gap:4px}
+#empty[hidden]{display:none}
+#ov{position:absolute;inset:0;pointer-events:none}
+.sb{position:absolute;box-shadow:0 0 0 1.5px var(--accent);border-radius:2px}
+.sb.grp{box-shadow:none;outline:1px dashed var(--accent);outline-offset:4px}
+.hd{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;background:var(--page);border:1.5px solid var(--accent);border-radius:3px;pointer-events:auto}
+.gd{position:absolute;background:var(--guide)}
+.mq{position:absolute;background:color-mix(in srgb,var(--accent) 10%,transparent);box-shadow:0 0 0 1px var(--accent)}
+.fp{position:absolute;background:var(--panel);border-radius:8px;box-shadow:0 0 0 1px var(--edge),var(--shadow);display:flex;align-items:center;gap:2px;padding:4px}
+.fp[hidden]{display:none}
+.tbn{width:32px;height:32px;border-radius:6px;display:grid;place-items:center;color:var(--ink)}
+.tbn:hover{background:var(--hover)}.tbn:active{background:var(--press)}
+.tbn.on{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
+.sep{width:1px;height:20px;background:var(--line);margin:0 4px;flex:none}
+.cd{width:24px;height:24px;border-radius:50%;display:grid;place-items:center}
+.cd i{width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.cd:hover{background:var(--hover)}.cd.on{box-shadow:0 0 0 2px var(--accent)}
+.fnt{height:28px;padding:0 8px;border-radius:6px;font-size:15px}.fnt:hover{background:var(--hover)}.fnt.on{background:var(--pill)}
+/* Concentric corners: each button's radius is the bar's less its padding (14 - 6 = 8). */
+/* The tools, as Figma's toolbelt, read from its own CSS (2026-12-11): 48 tall, 8 in, 13px corners; 32px buttons with 5px
+   corners (13 − 8: concentric), 8 apart, a 16px icon; white, or #2c2c2c in the dark, on Figma's elevation-200 shadow;
+   a grey on hover, at once (no fade), none on the tool in use; a divider the bar's full height before the zoom. */
+#tools{left:50%;bottom:12px;transform:translateX(-50%);height:48px;gap:8px;padding:8px;border-radius:13px;background:var(--tb-bg);box-shadow:var(--tb-shadow)}
+#tools .tbn{width:32px;height:32px;border-radius:5px;color:var(--tb-ink)}#tools .ic{font-size:16px;width:16px;height:16px}
+#tools .tbn:hover,#tools .tbn:active{background:var(--tb-hover)}
+#tools .div{flex:none;width:1px;height:48px;margin:-8px 0;background:var(--tb-line)}
+#tools .tbn:focus-visible{outline:1px solid var(--fill);outline-offset:-1px}
+/* The tool in use is filled with the Windows accent itself, the colour picked in Settings, its icon white, or black on a light accent. */
+#tools .tbn.on{background:var(--fill);color:var(--on-fill)}
+/* Tooltips, as Figma's (its CSS, 2026-12-11): dark in both themes, 4 by 8 in, 5px corners, 11px on a 16px line, the
+   shortcut 12px after the name in a lighter white. */
+#tip{position:fixed;left:0;top:0;z-index:20;display:flex;padding:4px 8px;border-radius:5px;background:#1e1e1e;color:#fff;font:450 11px/16px "Segoe UI Variable Small","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;letter-spacing:.055px;white-space:nowrap;box-shadow:var(--tip-shadow);pointer-events:none}
+/* Search, where a page's find bar is (top right), made as the toolbar is: 40 tall, 4 in, 9px corners round its 32px
+   buttons' 5 (concentric). What doesn't match fades while it's open. */
+#find{top:12px;right:12px;height:40px;gap:2px;padding:4px 4px 4px 12px;border-radius:9px;background:var(--tb-bg);box-shadow:var(--tb-shadow);color:var(--tb-ink)}
+#find>.ic{font-size:14px;width:14px;height:14px;opacity:.6}
+#find input{width:200px;height:32px;border:0;outline:0;background:none;color:inherit;font:13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;padding:0 6px}
+#find input::placeholder{color:var(--sub)}
+#findn{font-size:12px;color:var(--sub);white-space:nowrap;padding:0 6px}#findn:empty{display:none}
+#find .tbn{width:32px;height:32px;border-radius:5px;color:var(--tb-ink)}#find .tbn .ic{font-size:14px;width:14px;height:14px}
+#find .tbn:hover,#find .tbn:active{background:var(--tb-hover)}
+.o.dim{opacity:.25}
+#tip[hidden]{display:none}#tip .k{margin-left:12px;color:rgba(255,255,255,.7)}
+/* The whole Easel and Search, while open: Figma's grey for an open toggle (its --color-bg-tertiary); the accent is the tool's alone. */
+#tools #zoomt.on,#tools #findt.on{background:var(--tb-open);color:var(--tb-ink)}
+#tools .tbn.on:focus-visible{outline:none;box-shadow:inset 0 0 0 1px var(--tb-bg),0 0 0 1px var(--tb-bg),0 0 0 2px var(--fill)}
+#menu{flex-direction:column;align-items:stretch;min-width:200px;padding:4px;z-index:5}
+#menu button{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:6px;text-align:left;white-space:nowrap}
+#menu button:hover{background:var(--hover)}
+#menu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+#toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:var(--panel);box-shadow:0 0 0 1px var(--edge),var(--shadow);border-radius:8px;padding:8px 14px;font-size:13px;white-space:nowrap;opacity:0;transition:opacity .15s;pointer-events:none}
+#toast.show{opacity:1}
+@media (prefers-reduced-motion:reduce){#toast{transition:none}.o-capture :is(.src,.tools){translate:none}}
+</style>
+</head>
+<body>
+<div id="vp" data-tool="select">
+  <div id="world"></div>
+  <div id="empty" hidden><span>Double-click to write.</span><span>Paste or drop pictures and links.</span></div>
+  <div id="ov"></div>
+  <div class="fp ui" id="tools" role="toolbar" aria-label="Tools">
+    <button class="tbn" data-tool="select" title="Select (V)" aria-label="Select"><span class="ic">&#xE8B0;</span></button>
+    <button class="tbn" data-tool="image" title="Picture (I)" aria-label="Picture"><span class="ic">&#xE91B;</span></button>
+    <button class="tbn" data-tool="text" title="Text (T)" aria-label="Text"><span class="ic">&#xE8D2;</span></button>
+    <button class="tbn" data-tool="ellipse" title="Ellipse (O)" aria-label="Ellipse"><span class="ic">&#xEA3A;</span></button>
+    <button class="tbn" data-tool="rect" title="Rectangle (R)" aria-label="Rectangle"><span class="ic">&#xE739;</span></button>
+    <button class="tbn" data-tool="arrow" title="Arrow (A)" aria-label="Arrow"><span class="ic">&#xE8AD;</span></button>
+    <button class="tbn" data-tool="pen" title="Pen (P)" aria-label="Pen"><span class="ic">&#xE76D;</span></button>
+    <span class="div" aria-hidden="true"></span>
+    <button class="tbn" id="zoomt" data-act="overview" title="See the whole Easel" aria-label="See the whole Easel"><span class="ic">&#xE9A6;</span></button>
+    <button class="tbn" id="findt" data-act="find" title="Search this Easel (Ctrl+F)" aria-label="Search this Easel"><span class="ic">&#xE721;</span></button>
+  </div>
+  <div class="fp ui" id="find" role="search" hidden>
+    <span class="ic" aria-hidden="true">&#xE721;</span>
+    <input id="findq" type="text" placeholder="Search this Easel" aria-label="Search this Easel" spellcheck="false" autocomplete="off">
+    <span id="findn" aria-live="polite"></span>
+    <button class="tbn" data-act="findprev" title="Previous (Shift+Enter)" aria-label="Previous"><span class="ic">&#xE70E;</span></button>
+    <button class="tbn" data-act="findnext" title="Next (Enter)" aria-label="Next"><span class="ic">&#xE70D;</span></button>
+    <button class="tbn" data-act="findclose" title="Close (Esc)" aria-label="Close"><span class="ic">&#xE711;</span></button>
+  </div>
+  <div class="fp ui" id="ctx" hidden></div>
+  <div class="fp ui" id="menu" hidden></div>
+  <div id="toast" role="status"></div>
+</div>
+<input type="file" id="file" accept="image/*" multiple hidden>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const root=document.documentElement,vp=$('#vp'),world=$('#world'),ov=$('#ov');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const G={dup:'',del:''};
+const icon=g=>`<span class="ic">${g}</span>`;
+const COLORS=[['ink','Ink'],['#e5484d','Red'],['#f76b15','Orange'],['#f5b300','Yellow'],['#30a46c','Green'],['#0090ff','Blue'],['#8e4ec6','Purple'],['#d6409f','Pink']];
+const FONTS={sans:['Sans','"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif'],serif:['Serif','Georgia,Cambria,serif'],mono:['Mono','"Cascadia Code",Consolas,monospace'],hand:['Hand','"Segoe Print","Comic Sans MS",cursive']};
+const col=c=>c==='ink'?'var(--ink)':c;
+const letter=site=>{const p=String(site||'').split('.');return((p.length>1?p[p.length-2]:p[0])[0]||'?').toUpperCase()};
+const tintable=o=>!['image','capture','link'].includes(o.t);
+const ID=(location.hash.slice(1).match(/^[a-z0-9]{1,40}$/)||[''])[0];
+const post=m=>{try{chrome.webview.postMessage(m)}catch{}};
+const fileUrl=name=>/^(data|https?):/.test(name)?name:`/${ID}/${encodeURIComponent(name)}`;
+const shown=new Map(); // pictures just added, shown from memory until they're read back from the Easel's folder
+let uid=Date.now()%1e7;const nid=()=>'o'+(++uid).toString(36);
+
+let B={title:'Untitled',objs:[],cam:{x:-88,y:-64,z:1}};
+let sel=new Set(),tool='select',color='ink',font='sans',editing=null,undo=[],redo=[],drag=null,guides=[],marquee=null,space=false,clip=null,clipText='',tt=0,editBefore=null,loaded=false;
+const els=new Map();
+
+/* saving: a moment after each change, and as the page goes */
+let saveTimer=0;
+function save(now){
+  if(!loaded||!ID)return;clearTimeout(saveTimer);
+  const go=()=>{saveTimer=0;post({t:'save',id:ID,board:{title:B.title,cam:B.cam,objs:B.objs}})};
+  if(now)go();else saveTimer=setTimeout(go,400);
+}
+addEventListener('pagehide',()=>{if(saveTimer)save(true)});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&saveTimer)save(true)});
+
+const snapshot=()=>JSON.stringify(B.objs);
+function pushUndo(s){undo.push(s);if(undo.length>100)undo.shift();redo=[]}
+function change(fn){const s=snapshot();fn();if(snapshot()!==s)pushUndo(s);render()}
+function restore(s){B.objs=JSON.parse(s);sel=new Set([...sel].filter(id=>byId(id)));render()}
+const byId=id=>B.objs.find(o=>o.id===id);
+const pt=e=>{const r=vp.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+const toW=p=>({x:p.x/B.cam.z+B.cam.x,y:p.y/B.cam.z+B.cam.y});
+const toS=w=>({x:(w.x-B.cam.x)*B.cam.z,y:(w.y-B.cam.y)*B.cam.z});
+const mid=()=>toW({x:vp.clientWidth/2,y:vp.clientHeight/2});
+const r1=v=>Math.round(v*10)/10;
+
+/* The Easel's name is its tab's (renamed there, as any tab): nothing on the board is its title. */
+function syncTitle(){document.title=B.title||'Untitled'}
+
+/* A capture's source, shown on hover: its site's icon (copied into the Easel's folder by Drift as icon-<host>.png; the
+   site's letter till it's there), site and title, which open it in Peek; Copy link and Open in new tab in the corner. */
+function source(o){
+  let host='';try{host=new URL(o.url).host.toLowerCase()}catch{}
+  const icon=host?`<img src="${fileUrl('icon-'+host.replace(/:/g,'_')+'.png')}" alt="">`:'';
+  const title=o.title?`<span class="slash">/</span><span class="ttl">${esc(o.title)}</span>`:'';
+  return`<button class="src ui" data-cap="peek"><span class="fav"><b>${esc(letter(o.site))}</b>${icon}</span><span class="txt"><span class="site">${esc(o.site||host)}</span>${title}</span></button>`+
+    `<span class="tools ui"><button data-cap="copylink" title="Copy link" aria-label="Copy link"><span class="ic">&#xE71B;</span></button><button data-cap="tab" title="Open in new tab" aria-label="Open in new tab"><span class="ic">&#xE8A7;</span></button></span>`;
+}
+function make(o){
+  const el=document.createElement('div');el.className='o o-'+o.t;el.dataset.id=o.id;
+  if(o.t==='capture'){const i=document.createElement('img');i.alt=o.title||'';i.draggable=false;el.append(i);if(o.url)el.insertAdjacentHTML('beforeend',source(o))}
+  if(o.t==='link')el.innerHTML=`<b class="fav">${esc(letter(o.site))}</b><span class="lt"><span class="t1">${esc(o.title)}</span><span class="t2">${esc(o.site)}</span></span>`;
+  if(o.t==='image'){const i=document.createElement('img');i.alt='';i.draggable=false;el.append(i)}
+  if(o.t==='text'){el.addEventListener('input',()=>{const x=byId(o.id);if(x){x.s=el.innerText;x.h=el.offsetHeight;drawOverlay()}});el.addEventListener('blur',e=>{if(e.relatedTarget&&e.relatedTarget.closest('.ui'))return;if(editing===o.id)finishEdit()})}
+  world.append(el);return el;
+}
+function smooth(P){
+  if(P.length<3)return`M${P[0]}L${P[1]||P[0]}`;
+  let d=`M${P[0]}`;for(let i=1;i<P.length-1;i++){const m=[r1((P[i][0]+P[i+1][0])/2),r1((P[i][1]+P[i+1][1])/2)];d+=`Q${P[i]} ${m}`}
+  return d+`L${P[P.length-1]}`;
+}
+function shape(o){
+  const sw=o.sw||3,W=Math.max(o.w,1),H=Math.max(o.h,1),st=`stroke:${col(o.c)};stroke-width:${sw}px`;let body='';
+  if(o.t==='rect'||o.t==='ellipse'){
+    const solid=o.fill==='solid',none=o.fill==='none';
+    const a=`style="fill:${none?'none':col(o.c)};fill-opacity:${solid?1:.12};${solid?'stroke:none':st}"`;
+    body=o.t==='rect'?`<rect x="${sw/2}" y="${sw/2}" width="${Math.max(W-sw,0)}" height="${Math.max(H-sw,0)}" rx="10" ${a}/>`:`<ellipse cx="${W/2}" cy="${H/2}" rx="${Math.max(W/2-sw/2,0)}" ry="${Math.max(H/2-sw/2,0)}" ${a}/>`;
+  }else{
+    const P=o.pts.map(([a,b])=>[r1(a*W),r1(b*H)]);let d;
+    if(o.t==='arrow'){const[p,q]=P,an=Math.atan2(q[1]-p[1],q[0]-p[0]),L=12+sw*2,h1=[r1(q[0]-L*Math.cos(an-.45)),r1(q[1]-L*Math.sin(an-.45))],h2=[r1(q[0]-L*Math.cos(an+.45)),r1(q[1]-L*Math.sin(an+.45))];d=`M${p}L${q}M${h1}L${q}L${h2}`}
+    else d=smooth(P);
+    body=`<path d="${d}" class="hit"/><path d="${d}" style="fill:none;${st};stroke-linecap:round;stroke-linejoin:round"/>`;
+  }
+  return`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${body}</svg>`;
+}
+function paint(o,el){
+  el.style.transform=`translate(${o.x}px,${o.y}px)`;el.style.width=o.w+'px';
+  if(o.t!=='text')el.style.height=o.h+'px';
+  if(o.t==='text'){Object.assign(el.style,{fontSize:o.size+'px',color:col(o.c),fontFamily:(FONTS[o.f]||FONTS.sans)[1],fontWeight:o.b?600:400});if(editing!==o.id&&el.textContent!==o.s)el.textContent=o.s}
+  else if(['rect','ellipse','arrow','pen'].includes(o.t)){const sig=JSON.stringify([o.w,o.h,o.c,o.pts,o.fill,o.sw]);if(el._sig!==sig){el._sig=sig;el.innerHTML=shape(o)}}
+  if(o.t==='capture')el.classList.toggle('small',o.w*B.cam.z<180||o.h*B.cam.z<96);
+  if(o.t==='image'||o.t==='capture'){const want=shown.get(o.src)||fileUrl(o.src);if(el.firstChild._src!==want){el.firstChild._src=want;el.firstChild.src=want}}
+}
+// The board's zoom, to Drift as it changes by a whole percent: it shows where a page's zoom does.
+var shownZoom=-1;
+function render(){
+  const c=B.cam;
+  world.style.transform=`translate(${-c.x*c.z}px,${-c.y*c.z}px) scale(${c.z})`;world.style.setProperty('--inv',1/c.z);
+  if(Math.round(c.z*100)!==shownZoom){shownZoom=Math.round(c.z*100);post({t:'zoom',id:ID,z:c.z})}
+  const seen=new Set();
+  for(const o of B.objs){let el=els.get(o.id);if(!el){el=make(o);els.set(o.id,el)}paint(o,el);el.classList.toggle('dim',hitIds.size>0&&!hitIds.has(o.id));seen.add(o.id)}
+  for(const[id,el]of els)if(!seen.has(id)){el.remove();els.delete(id)}
+  const kids=[...world.children];
+  if(kids.length!==B.objs.length||B.objs.some((o,i)=>kids[i]!==els.get(o.id)))for(const o of B.objs)world.append(els.get(o.id));
+  for(const o of B.objs)if(o.t==='text')o.h=els.get(o.id).offsetHeight;
+  $('#empty').hidden=B.objs.length>0;
+  drawOverlay();syncUI();syncTitle();save();
+}
+function drawOverlay(){
+  const z=B.cam.z,box=o=>{const a=toS(o);return{x:a.x,y:a.y,w:o.w*z,h:o.h*z}},chosen=B.objs.filter(o=>sel.has(o.id));let h='';
+  const moving=drag&&['move','pan'].includes(drag.mode)&&drag.moved;
+  for(const o of chosen){const b=box(o);h+=`<div class="sb" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px"></div>`}
+  if(chosen.length===1&&!moving&&editing!==chosen[0].id){
+    const o=chosen[0],b=box(o),P={nw:[b.x,b.y,'nwse'],ne:[b.x+b.w,b.y,'nesw'],sw:[b.x,b.y+b.h,'nesw'],se:[b.x+b.w,b.y+b.h,'nwse'],e:[b.x+b.w,b.y+b.h/2,'ew'],w:[b.x,b.y+b.h/2,'ew']};
+    for(const k of o.t==='text'?['w','e']:['nw','ne','sw','se'])h+=`<i class="hd" data-handle="${k}" style="left:${P[k][0]}px;top:${P[k][1]}px;cursor:${P[k][2]}-resize"></i>`;
+  }
+  const g=groupBox(chosen);
+  if(chosen.length>1){const b=box(g);h+=`<div class="sb grp" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px"></div>`}
+  for(const l of guides){const a=toS({x:l.x1,y:l.y1}),b=toS({x:l.x2,y:l.y2});h+=`<div class="gd" style="left:${Math.min(a.x,b.x)}px;top:${Math.min(a.y,b.y)}px;width:${Math.max(1,Math.abs(b.x-a.x))}px;height:${Math.max(1,Math.abs(b.y-a.y))}px"></div>`}
+  if(marquee){const a=toS(marquee);h+=`<div class="mq" style="left:${a.x}px;top:${a.y}px;width:${marquee.w*z}px;height:${marquee.h*z}px"></div>`}
+  ov.innerHTML=h;
+  placeCtx(chosen,g&&box(g),moving||(drag&&drag.mode==='resize'));
+}
+function groupBox(list){
+  if(!list.length)return null;let x=Infinity,y=Infinity,X=-Infinity,Y=-Infinity;
+  for(const o of list){x=Math.min(x,o.x);y=Math.min(y,o.y);X=Math.max(X,o.x+o.w);Y=Math.max(Y,o.y+o.h)}
+  return{x,y,w:X-x,h:Y-y};
+}
+function dots(cur){return COLORS.map(([c,n])=>`<button class="cd${c===cur?' on':''}" data-color="${c}" title="${n}" aria-label="${n}"><i style="background:${col(c)}"></i></button>`).join('')}
+function fonts(cur){return Object.entries(FONTS).map(([k,[n,css]])=>`<button class="fnt${k===cur?' on':''}" data-font="${k}" title="${n}" aria-label="${n}" style="font-family:${esc(css)}">Aa</button>`).join('')}
+function shownColor(){const o=B.objs.find(o=>sel.has(o.id)&&tintable(o));return o?o.c:color}
+function shownFont(){const o=B.objs.find(o=>sel.has(o.id)&&o.t==='text');return o?o.f:font}
+/* The bar over the selection: colour, font, Duplicate and Delete. */
+function placeCtx(chosen,b,hide){
+  const ctx=$('#ctx');
+  if(!chosen.length||hide||!b){ctx.hidden=true;return}
+  const tint=chosen.some(tintable),txt=chosen.some(o=>o.t==='text');
+  const parts=[tint&&dots(shownColor()),txt&&fonts(shownFont()),`<button class="tbn" data-act="dup" title="Duplicate (Ctrl+D)" aria-label="Duplicate">${icon(G.dup)}</button><button class="tbn" data-act="del" title="Delete (Del)" aria-label="Delete">${icon(G.del)}</button>`].filter(Boolean);
+  ctx.innerHTML=parts.join('<span class="sep"></span>');
+  ctx.hidden=false;
+  const W=ctx.offsetWidth,H=ctx.offsetHeight,vw=vp.clientWidth,vh=vp.clientHeight;
+  let x=b.x+b.w/2-W/2,y=b.y-H-14;if(y<8)y=b.y+b.h+14;if(y+H>vh-8)y=Math.max(8,Math.min(b.y+8,vh-H-8));
+  ctx.style.left=Math.max(8,Math.min(x,vw-W-8))+'px';ctx.style.top=y+'px';
+}
+function syncUI(){
+  $$('[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===tool));
+  $('#zoomt').classList.toggle('on',!!B.prev);$('#findt').classList.toggle('on',finding);
+}
+function setTool(t){
+  if(t==='image'){$('#file').click();t='select'}
+  tool=t;vp.dataset.tool=t;if(t!=='select')sel.clear();render();
+}
+// Colours and fonts are remembered for what you make next, as Arc does.
+function applyColor(c){color=c;remember();if(B.objs.some(o=>sel.has(o.id)&&tintable(o)))change(()=>{for(const o of B.objs)if(sel.has(o.id)&&tintable(o))o.c=c});else render();refocus()}
+function applyFont(f){font=f;remember();if(B.objs.some(o=>sel.has(o.id)&&o.t==='text'))change(()=>{for(const o of B.objs)if(sel.has(o.id)&&o.t==='text')o.f=f});else render();refocus()}
+function remember(){try{localStorage.setItem('easel-pen',JSON.stringify({color,font}))}catch{}}
+try{const p=JSON.parse(localStorage.getItem('easel-pen')||'{}');if(p.color)color=p.color;if(p.font&&FONTS[p.font])font=p.font}catch{}
+function refocus(){if(editing){const el=els.get(editing);el&&el.focus()}}
+
+/* text editing */
+function startEdit(id){
+  const el=els.get(id);if(!el)return;
+  editing=id;editBefore=editBefore||snapshot();sel=new Set([id]);
+  el.contentEditable='plaintext-only';el.classList.add('editing');el.focus();
+  const r=document.createRange();r.selectNodeContents(el);const s=getSelection();s.removeAllRanges();s.addRange(r);
+  render();
+}
+function finishEdit(){
+  if(!editing)return;const id=editing,el=els.get(id),o=byId(id);editing=null;
+  if(el){el.contentEditable='false';el.classList.remove('editing')}
+  getSelection().removeAllRanges();
+  if(o){o.s=el.innerText.replace(/\n$/,'');if(!o.s.trim()){B.objs=B.objs.filter(x=>x!==o);sel.delete(id)}}
+  if(editBefore&&editBefore!==snapshot())pushUndo(editBefore);
+  editBefore=null;render();
+}
+function addText(w,s=''){
+  const o={id:nid(),t:'text',x:w.x-4,y:w.y-14,w:s?Math.min(380,Math.max(140,s.length*9)):240,s,size:20,f:font,c:color};
+  editBefore=snapshot();B.objs.push(o);render();
+  if(s){pushUndo(editBefore);editBefore=null;sel=new Set([o.id]);render()}else startEdit(o.id);
+}
+
+/* pointer */
+vp.addEventListener('pointerdown',e=>{
+  if(e.target.closest('.ui'))return;
+  hideMenus();
+  if(editing&&!e.target.closest('.editing'))finishEdit();
+  if(editing)return;
+  const p=pt(e),w=toW(p);
+  if(e.button===2)return;
+  if(e.button===1||tool==='hand'||space){drag={mode:'pan',p,cam:{...B.cam}};vp.classList.add('panning')}
+  else if(e.target.dataset.handle){const o=B.objs.find(o=>sel.has(o.id));drag={mode:'resize',h:e.target.dataset.handle,o,s:{x:o.x,y:o.y,w:o.w,h:o.h},w,snap:snapshot()}}
+  else if(tool==='select'){
+    const hit=e.target.closest('[data-id]');
+    if(hit){
+      const id=hit.dataset.id;
+      if(e.shiftKey){sel.has(id)?sel.delete(id):sel.add(id)}else if(!sel.has(id))sel=new Set([id]);
+      const list=B.objs.filter(o=>sel.has(o.id));
+      drag={mode:'move',p,w,snap:snapshot(),start:list.map(o=>[o,o.x,o.y]),bbox:groupBox(list),others:B.objs.filter(o=>!sel.has(o.id))};
+    }else{if(!e.shiftKey)sel.clear();drag={mode:'marquee',w,base:new Set(sel)}}
+  }
+  else if(tool==='text'){addText(w);setTool('select');e.preventDefault();return}
+  else if(tool==='pen'){const o={id:nid(),t:'pen',x:w.x,y:w.y,w:1,h:1,pts:[[0,0]],c:color,sw:3};drag={mode:'pen',o,raw:[[w.x,w.y]],snap:snapshot()};B.objs.push(o)}
+  else{const o={id:nid(),t:tool,x:w.x,y:w.y,w:1,h:1,c:color,pts:[[0,0],[1,1]]};drag={mode:'shape',o,w,snap:snapshot()};B.objs.push(o)}
+  vp.setPointerCapture(e.pointerId);render();
+});
+vp.addEventListener('pointermove',e=>{
+  if(!drag)return;const d=drag,p=pt(e),w=toW(p);
+  if(d.mode==='pan'){B.cam.x=d.cam.x-(p.x-d.p.x)/B.cam.z;B.cam.y=d.cam.y-(p.y-d.p.y)/B.cam.z}
+  else if(d.mode==='move'){
+    if(!d.moved&&Math.hypot(p.x-d.p.x,p.y-d.p.y)<3)return;d.moved=true;vp.style.cursor='move';vp.classList.add('moving');
+    let dx=w.x-d.w.x,dy=w.y-d.w.y;const raw={...d.bbox,x:d.bbox.x+dx,y:d.bbox.y+dy};
+    const s=e.altKey?{dx:0,dy:0,g:[]}:snap(raw,d.others);dx+=s.dx;dy+=s.dy;guides=s.g;
+    for(const[o,x,y]of d.start){o.x=x+dx;o.y=y+dy}
+  }
+  else if(d.mode==='resize')resize(d,w,e.shiftKey);
+  else if(d.mode==='marquee'){
+    const m={x:Math.min(d.w.x,w.x),y:Math.min(d.w.y,w.y),w:Math.abs(w.x-d.w.x),h:Math.abs(w.y-d.w.y)};marquee=m;
+    sel=new Set(d.base);for(const o of B.objs)if(o.x<m.x+m.w&&o.x+o.w>m.x&&o.y<m.y+m.h&&o.y+o.h>m.y)sel.add(o.id);
+  }
+  else if(d.mode==='pen'){d.raw.push([w.x,w.y]);norm(d.o,d.raw)}
+  else if(d.mode==='shape'){
+    let x2=w.x,y2=w.y;
+    if(e.shiftKey){const s=Math.max(Math.abs(x2-d.w.x),Math.abs(y2-d.w.y));if(d.o.t==='arrow'){if(Math.abs(x2-d.w.x)>Math.abs(y2-d.w.y)*2)y2=d.w.y;else if(Math.abs(y2-d.w.y)>Math.abs(x2-d.w.x)*2)x2=d.w.x}else{x2=d.w.x+Math.sign(x2-d.w.x||1)*s;y2=d.w.y+Math.sign(y2-d.w.y||1)*s}}
+    norm(d.o,[[d.w.x,d.w.y],[x2,y2]]);
+  }
+  render();
+});
+function endDrag(){
+  const d=drag;if(!d)return;drag=null;vp.classList.remove('panning','moving');vp.style.cursor='';
+  if((d.mode==='move'&&d.moved)||d.mode==='resize'){if(snapshot()!==d.snap)pushUndo(d.snap)}
+  if(d.mode==='pen'){if(d.raw.length<2)B.objs=B.objs.filter(o=>o!==d.o);else pushUndo(d.snap)}
+  if(d.mode==='shape'){
+    const o=d.o;
+    if(o.w<6&&o.h<6){if(o.t==='arrow')B.objs=B.objs.filter(x=>x!==o);else{o.w=160;o.h=110;o.x-=80;o.y-=55}}
+    if(B.objs.includes(o)){pushUndo(d.snap);sel=new Set([o.id])}
+    tool='select';vp.dataset.tool='select';
+  }
+  guides=[];marquee=null;render();
+}
+vp.addEventListener('pointerup',endDrag);vp.addEventListener('pointercancel',endDrag);
+function norm(o,raw){
+  let x=Infinity,y=Infinity,X=-Infinity,Y=-Infinity;for(const[a,b]of raw){x=Math.min(x,a);y=Math.min(y,b);X=Math.max(X,a);Y=Math.max(Y,b)}
+  const w=Math.max(X-x,1),h=Math.max(Y-y,1);Object.assign(o,{x,y,w,h,pts:raw.map(([a,b])=>[r1((a-x)/w*1000)/1000,r1((b-y)/h*1000)/1000])});
+}
+/* Snapping to others' left, right and centre lines, as Arc's guides do. */
+function snap(b,others){
+  const th=6/B.cam.z;let bx=null,by=null;
+  const xs=[b.x,b.x+b.w/2,b.x+b.w],ys=[b.y,b.y+b.h/2,b.y+b.h];
+  for(const o of others){
+    const ox=[o.x,o.x+o.w/2,o.x+o.w],oy=[o.y,o.y+o.h/2,o.y+o.h];
+    for(const a of xs)for(const t of ox){const dd=t-a;if(Math.abs(dd)<th&&(!bx||Math.abs(dd)<Math.abs(bx.d)))bx={d:dd,at:t,o}}
+    for(const a of ys)for(const t of oy){const dd=t-a;if(Math.abs(dd)<th&&(!by||Math.abs(dd)<Math.abs(by.d)))by={d:dd,at:t,o}}
+  }
+  const dx=bx?bx.d:0,dy=by?by.d:0,f={x:b.x+dx,y:b.y+dy,w:b.w,h:b.h},g=[];
+  if(bx)g.push({x1:bx.at,y1:Math.min(f.y,bx.o.y)-8,x2:bx.at,y2:Math.max(f.y+f.h,bx.o.y+bx.o.h)+8});
+  if(by)g.push({x1:Math.min(f.x,by.o.x)-8,y1:by.at,x2:Math.max(f.x+f.w,by.o.x+by.o.w)+8,y2:by.at});
+  return{dx,dy,g};
+}
+function resize(d,w,shift){
+  const o=d.o,s=d.s,h=d.h,dx=w.x-d.w.x,dy=w.y-d.w.y;let x=s.x,y=s.y,W=s.w,H=s.h;
+  if(h.includes('e'))W=s.w+dx;if(h.includes('w')){W=s.w-dx;x=s.x+dx}
+  if(h.includes('s'))H=s.h+dy;if(h.includes('n')){H=s.h-dy;y=s.y+dy}
+  if(h.length===2&&(shift||['image','capture'].includes(o.t))){const r=s.w/s.h;if(Math.abs(W/s.w)>Math.abs(H/s.h))H=W/r;else W=H*r;if(h.includes('w'))x=s.x+s.w-W;if(h.includes('n'))y=s.y+s.h-H}
+  const mn=o.t==='text'?60:8;
+  if(W<mn){if(h.includes('w'))x=s.x+s.w-mn;W=mn}
+  if(H<mn&&o.t!=='text'){if(h.includes('n'))y=s.y+s.h-mn;H=mn}
+  o.x=x;o.w=W;if(o.t!=='text'){o.y=y;o.h=H}
+}
+// A capture's source and tools (source()): the board leaves them alone (.ui), so they're plain buttons.
+world.addEventListener('click',e=>{
+  const b=e.target.closest('[data-cap]');if(!b)return;
+  const o=byId(b.closest('[data-id]').dataset.id);if(!o||!o.url)return;
+  if(b.dataset.cap==='copylink')navigator.clipboard.writeText(o.url).then(()=>toast('Copied'),()=>{});
+  else post({t:'open',url:o.url,peek:b.dataset.cap==='peek'});
+});
+// A site's icon that isn't in the Easel's folder (yet): its letter shows instead.
+world.addEventListener('error',e=>{const f=e.target.closest&&e.target.closest('.fav');if(f)f.classList.add('none')},true);
+vp.addEventListener('dblclick',e=>{
+  // The board holds the pointer while it's pressed (setPointerCapture), so the event's target is the board: what's under
+  // the pointer is looked up instead.
+  const under=document.elementFromPoint(e.clientX,e.clientY)||e.target;
+  if(under.closest('.ui'))return;const hit=under.closest('[data-id]');
+  if(hit){const o=byId(hit.dataset.id);if(o.t==='text')startEdit(o.id);else if((o.t==='capture'||o.t==='link')&&o.url)post({t:'open',url:o.url,peek:true});return}
+  if(tool==='select')addText(toW(pt(e)));
+});
+vp.addEventListener('wheel',e=>{
+  e.preventDefault();hideMenus();const p=pt(e);
+  if(e.ctrlKey)zoomAt(p,Math.exp(-e.deltaY*(e.deltaMode?0.05:0.0025)*(Math.abs(e.deltaY)<50?4:1)));
+  else{const k=e.deltaMode?16:1;let dx=e.deltaX*k,dy=e.deltaY*k;if(e.shiftKey&&!dx){dx=dy;dy=0}B.cam.x+=dx/B.cam.z;B.cam.y+=dy/B.cam.z;render()}
+},{passive:false});
+function zoomAt(p,f){B.prev=null;const w=toW(p),z=Math.min(4,Math.max(.1,B.cam.z*f));B.cam.z=z;B.cam.x=w.x-p.x/z;B.cam.y=w.y-p.y/z;render()}
+const zoomMid=f=>zoomAt({x:vp.clientWidth/2,y:vp.clientHeight/2},f);
+function fit(out){
+  if(!vp.clientWidth)return;
+  const g=groupBox(B.objs);if(!g){B.cam={x:-88,y:-64,z:1};render();return}
+  const vw=vp.clientWidth,vh=vp.clientHeight,z=Math.min(out?B.cam.z*.6:1.5,Math.max(.1,Math.min((vw-160)/g.w,(vh-180)/g.h)));
+  B.cam={z,x:g.x+g.w/2-vw/2/z,y:g.y+g.h/2-vh/2/z};if(!out)B.prev=null;render();
+}
+// Ctrl+Up and Ctrl+Down: to the top or the bottom of what's on the Easel, as Arc's Cmd+Up and Cmd+Down.
+function toEnd(bottom){const g=groupBox(B.objs);if(!g)return;B.prev=null;B.cam.y=bottom?g.y+g.h-(vp.clientHeight-96)/B.cam.z:g.y-64/B.cam.z;render()}
+function centreOn(o){B.prev=null;B.cam.x=o.x+o.w/2-vp.clientWidth/2/B.cam.z;B.cam.y=o.y+o.h/2-vp.clientHeight/2/B.cam.z}
+
+/* things in */
+function sendPicture(dataUrl){
+  const m=/^data:image\/(png|jpeg|gif|webp)/.exec(dataUrl);if(!m)return null;
+  const name=nid()+'.'+(m[1]==='jpeg'?'jpg':m[1]);shown.set(name,dataUrl);post({t:'image',id:ID,name,data:dataUrl});return name;
+}
+function addImage(file,w){
+  const rd=new FileReader();rd.onload=()=>{const img=new Image();img.onload=()=>{
+    const name=sendPicture(rd.result);if(!name)return;
+    const k=Math.min(1,360/img.naturalWidth,360/img.naturalHeight),W=img.naturalWidth*k,H=img.naturalHeight*k;
+    change(()=>{const o={id:nid(),t:'image',x:w.x-W/2,y:w.y-H/2,w:W,h:H,src:name};B.objs.push(o);sel=new Set([o.id])});
+  };img.src=rd.result};rd.readAsDataURL(file);
+}
+function addLink(url,w){
+  let u;try{u=new URL(url)}catch{return false}
+  if(!/^https?:$/.test(u.protocol))return false;
+  const site=u.hostname.replace(/^www\./,''),last=decodeURIComponent(u.pathname.split('/').filter(Boolean).pop()||'').replace(/[-_]+/g,' ');
+  change(()=>{const o={id:nid(),t:'link',x:w.x-150,y:w.y-32,w:300,h:64,site,title:last||site,url:u.href};B.objs.push(o);sel=new Set([o.id])});return true;
+}
+/* A capture from a page (Drift's Capture): under what's on the Easel, at most 420 by 320. */
+function addCapture(m){
+  const g=groupBox(B.objs),k=Math.min(1,420/m.w,320/m.h),W=r1(m.w*k),H=r1(m.h*k);
+  let site='';try{site=new URL(m.url).hostname.replace(/^www\./,'')}catch{}
+  const o={id:nid(),t:'capture',src:m.src,x:g?g.x:0,y:g?g.y+g.h+40:0,w:W,h:H,url:m.url||'',title:m.title||'',site};
+  change(()=>{B.objs.push(o);sel=new Set([o.id])});
+  if(m.focus){centreOn(o);render()}
+}
+$('#file').addEventListener('change',e=>{const c=mid();[...e.target.files].forEach((f,i)=>addImage(f,{x:c.x+i*28,y:c.y+i*28}));e.target.value=''});
+vp.addEventListener('dragover',e=>e.preventDefault());
+vp.addEventListener('drop',e=>{
+  e.preventDefault();const w=toW(pt(e)),dt=e.dataTransfer,files=[...dt.files].filter(f=>f.type.startsWith('image/'));
+  if(files.length){files.forEach((f,i)=>addImage(f,{x:w.x+i*28,y:w.y+i*28}));return}
+  const u=dt.getData('text/uri-list');if(u&&addLink(u.split('\n')[0].trim(),w))return;
+  const t=dt.getData('text/plain');if(t&&!addLink(t.trim(),w))addText(w,t.trim());
+});
+document.addEventListener('copy',e=>{
+  if(editing||!sel.size||e.target.closest&&e.target.closest('input'))return;
+  const list=B.objs.filter(o=>sel.has(o.id));if(!list.length)return;clip=JSON.stringify(list);clipText=list.filter(o=>o.t==='text').map(o=>o.s).join('\n')||list.map(o=>o.url).filter(Boolean).join('\n')||'Easel';
+  e.clipboardData.setData('text/plain',clipText);e.preventDefault();
+});
+document.addEventListener('cut',e=>{if(editing||!sel.size)return;document.dispatchEvent(new ClipboardEvent('copy',{clipboardData:e.clipboardData}));act('del')});
+document.addEventListener('paste',e=>{
+  const dt=e.clipboardData;if(!dt)return;
+  if(editing){e.preventDefault();document.execCommand('insertText',false,dt.getData('text/plain'));return}
+  e.preventDefault();const c=mid(),files=[...dt.files].filter(f=>f.type.startsWith('image/'));
+  if(files.length){files.forEach(f=>addImage(f,c));return}
+  const t=dt.getData('text/plain');
+  if(clip&&t===clipText){change(()=>{const list=JSON.parse(clip).map(o=>({...o,id:nid(),x:o.x+24,y:o.y+24}));clip=JSON.stringify(list);B.objs.push(...list);sel=new Set(list.map(o=>o.id))});return}
+  if(t&&!addLink(t.trim(),c))addText(c,t.trim());
+});
+
+/* menus and the toast */
+function showMenu(items,x,y){
+  const m=$('#menu');m.innerHTML=items.map(it=>it==='-'?'<hr>':`<button data-act="${it.a}"><span>${it.l}</span>${it.k?`<kbd>${it.k}</kbd>`:''}</button>`).join('');
+  m.hidden=false;const vw=vp.clientWidth,vh=vp.clientHeight,W=m.offsetWidth,H=m.offsetHeight;
+  m.style.left=Math.max(8,Math.min(x,vw-W-8))+'px';m.style.top=Math.max(8,Math.min(y,vh-H-8))+'px';
+}
+function hideMenus(){$('#menu').hidden=true}
+/* Tooltips in place of the browser's (an element's title, moved to data-tip on hover so the browser's never shows), timed
+   as Figma's: 300ms on a first hover, at once moving straight to the next while one shows, gone 300ms after the pointer
+   leaves and at once on a press or a key; no fade. 6px above what they name, below when there's no room. "Name (Key)"
+   shows the key apart. */
+const tip=document.createElement('div');tip.id='tip';tip.setAttribute('role','tooltip');tip.hidden=true;document.body.append(tip);
+let tipFor=null,tipShow=0,tipHide=0;
+const tipped=e=>e&&e.closest?e.closest('[title],[data-tip]'):null;
+function showTip(el){
+  const[,name,key]=el.dataset.tip.match(/^(.*?)(?: \(([^)]+)\))?$/);
+  tip.textContent='';const n=document.createElement('span');n.textContent=name;tip.append(n);
+  if(key){const k=document.createElement('span');k.className='k';k.textContent=key;tip.append(k)}
+  tip.hidden=false;
+  const r=el.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;
+  let y=r.top-6-h;if(y<8)y=r.bottom+6;
+  const x=Math.min(Math.max(8,r.left+r.width/2-w/2),innerWidth-8-w);
+  tip.style.transform=`translate(${Math.round(x)}px,${Math.round(y)}px)`;
+}
+function hideTip(){clearTimeout(tipShow);clearTimeout(tipHide);tip.hidden=true;tipFor=null}
+document.addEventListener('pointerover',e=>{
+  const el=tipped(e.target);if(!el||el===tipFor)return;
+  if(el.title){el.dataset.tip=el.title;el.removeAttribute('title')}
+  clearTimeout(tipShow);clearTimeout(tipHide);tipFor=el;
+  if(!tip.hidden)showTip(el);else tipShow=setTimeout(()=>{if(tipFor===el&&el.isConnected)showTip(el)},300);
+});
+document.addEventListener('pointerout',e=>{
+  const el=tipped(e.target);if(!el||el!==tipFor||el.contains(e.relatedTarget))return;
+  clearTimeout(tipShow);tipFor=null;tipHide=setTimeout(()=>{tip.hidden=true},300);
+});
+document.addEventListener('pointerdown',hideTip,true);document.addEventListener('keydown',hideTip,true);
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2200)}
+vp.addEventListener('contextmenu',e=>{
+  if(e.target.closest('.ui')||editing)return;e.preventDefault();
+  const hit=e.target.closest('[data-id]'),p=pt(e);let items;
+  if(hit){const id=hit.dataset.id;if(!sel.has(id)){sel=new Set([id]);render()}const o=byId(id);
+    items=[...((o.t==='capture'||o.t==='link')&&o.url?[{l:'Open in Peek',a:'peek'},{l:'Open in new tab',a:'tab'},{l:'Copy link',a:'copylink'},'-']:[]),
+      {l:'Duplicate',k:'Ctrl+D',a:'dup'},{l:'Bring to front',a:'front'},{l:'Send to back',a:'back'},'-',{l:'Delete',k:'Del',a:'del'}];
+  }else items=[{l:'Select all',k:'Ctrl+A',a:'selall'},{l:'Zoom to fit',k:'Shift+1',a:'fit'}];
+  showMenu(items,p.x,p.y);
+});
+/* Search: what's written on the Easel, and captures' and links' titles, sites and addresses, as you type. What matches is
+   stepped through top to bottom (Enter, Shift+Enter, F3), each brought into view at up to 100% and selected; the rest
+   fades. Ctrl+F opens it, here as on a page; Esc closes it. */
+var finding=false,hits=[],hitAt=-1,hitIds=new Set(); // var: render() reads them, and may run first
+const textOf=o=>o.t==='text'?o.s||'':o.t==='capture'||o.t==='link'?[o.title,o.site,o.url].filter(Boolean).join(' '):'';
+function openFind(){finding=true;$('#find').hidden=false;const q=$('#findq');q.focus();q.select();runFind(false)}
+function closeFind(){finding=false;$('#find').hidden=true;$('#findq').blur();hits=[];hitAt=-1;hitIds=new Set();$('#findn').textContent='';render()}
+function runFind(go){
+  const q=$('#findq').value.trim().toLowerCase();
+  hits=q?B.objs.filter(o=>textOf(o).toLowerCase().includes(q)).sort((a,b)=>a.y-b.y||a.x-b.x):[];
+  hitIds=new Set(hits.map(o=>o.id));hitAt=hits.length?0:-1;
+  if(go&&hits.length)showHit();else{countFind();render()}
+}
+function countFind(){$('#findn').textContent=!$('#findq').value.trim()?'':hits.length?`${hitAt+1} of ${hits.length}`:'No matches'}
+function stepFind(d){
+  const cur=hits[hitAt];runFind(false);if(!hits.length)return;
+  const i=hits.indexOf(cur);hitAt=((i<0?(d>0?-1:0):i)+d+hits.length)%hits.length;showHit();
+}
+function showHit(){
+  const o=hits[hitAt],vw=vp.clientWidth,vh=vp.clientHeight,h=o.h||40;
+  const z=Math.max(.1,Math.min(1,(vw-160)/Math.max(o.w,1),(vh-180)/Math.max(h,1)));
+  B.prev=null;B.cam={z,x:o.x+o.w/2-vw/2/z,y:o.y+h/2-vh/2/z};sel=new Set([o.id]);countFind();render();
+}
+$('#findq').addEventListener('input',()=>runFind(true));
+$('#findq').addEventListener('keydown',e=>{
+  if(e.key==='Enter'||e.key==='F3'){e.preventDefault();stepFind(e.shiftKey?-1:1)}
+  else if(e.key==='Escape'){e.preventDefault();closeFind()}
+  else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='f'){e.preventDefault();e.target.select()}
+});
+function act(a){
+  const chosen=()=>B.objs.filter(o=>sel.has(o.id));
+  switch(a){
+    case'undo':if(editing)finishEdit();if(undo.length){redo.push(snapshot());restore(undo.pop())}break;
+    case'redo':if(redo.length){undo.push(snapshot());restore(redo.pop())}break;
+    case'zin':zoomMid(1.25);break;case'zout':zoomMid(.8);break;case'z100':zoomMid(1/B.cam.z);break;case'fit':fit();break;
+    case'find':finding?closeFind():openFind();break;case'findnext':stepFind(1);break;case'findprev':stepFind(-1);break;case'findclose':closeFind();break;
+    case'overview':if(B.prev){B.cam=B.prev;B.prev=null;render()}else{const c={...B.cam};fit(true);B.prev=c;render()}break;
+    case'dup':change(()=>{const list=chosen().map(o=>({...o,id:nid(),x:o.x+24,y:o.y+24}));B.objs.push(...list);sel=new Set(list.map(o=>o.id))});break;
+    // The title stays: it's the Easel's name.
+    case'del':change(()=>{B.objs=B.objs.filter(o=>!sel.has(o.id))});sel.clear();render();break;
+    case'front':change(()=>{const c=chosen();B.objs=B.objs.filter(o=>!sel.has(o.id)).concat(c)});break;
+    case'back':change(()=>{const c=chosen();B.objs=c.concat(B.objs.filter(o=>!sel.has(o.id)))});break;
+    case'selall':sel=new Set(B.objs.map(o=>o.id));render();break;
+    case'peek':case'tab':{const o=chosen()[0];if(o&&o.url)post({t:'open',url:o.url,peek:a==='peek'})}break;
+    case'copylink':{const o=chosen()[0];if(o&&o.url)navigator.clipboard.writeText(o.url).then(()=>toast('Copied'),()=>{})}break;
+  }
+}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu'))hideMenus()},true);
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.tool){setTool(b.dataset.tool);hideMenus();return}
+  if(b.dataset.color){applyColor(b.dataset.color);return}
+  if(b.dataset.font){applyFont(b.dataset.font);return}
+  if(b.dataset.act){const inMenu=b.closest('#menu');act(b.dataset.act);if(inMenu)hideMenus()}
+});
+
+/* keys */
+document.addEventListener('keydown',e=>{
+  if(editing){if(e.key==='Escape'){e.preventDefault();finishEdit()}return}
+  if(e.target.closest&&e.target.closest('input,textarea,select'))return;
+  const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
+  if(e.key==='F3'&&finding){e.preventDefault();stepFind(e.shiftKey?-1:1);return}
+  if(mod&&k==='f'&&!e.altKey&&!e.shiftKey){e.preventDefault();openFind();return}
+  if(mod){
+    if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();toEnd(e.key==='ArrowDown');return}
+    const m={z:e.shiftKey?'redo':'undo',y:'redo',a:'selall',d:'dup','=':'zin','+':'zin','-':'zout','0':'z100'}[k];
+    if(m&&!e.altKey&&(k!=='d'||!e.shiftKey)){e.preventDefault();act(m)}return;
+  }
+  if(e.altKey)return;
+  if(e.key===' '){if(!space){space=true;vp.classList.add('panning')}e.preventDefault();return}
+  if(e.code==='Digit1'&&e.shiftKey){fit();return}
+  if(e.key==='Escape'){if(!$('#menu').hidden)hideMenus();else if(finding)closeFind();else if(tool!=='select')setTool('select');else{sel.clear();render()}return}
+  if(e.key==='Delete'||e.key==='Backspace'){if(sel.size){e.preventDefault();act('del')}return}
+  if(e.key==='Enter'&&sel.size===1){const o=byId([...sel][0]);if(o.t==='text'){e.preventDefault();startEdit(o.id)}return}
+  const arrows={arrowleft:[-1,0],arrowright:[1,0],arrowup:[0,-1],arrowdown:[0,1]}[k];
+  if(arrows&&sel.size){e.preventDefault();const n=e.shiftKey?10:1;change(()=>{for(const o of B.objs)if(sel.has(o.id)){o.x+=arrows[0]*n;o.y+=arrows[1]*n}});return}
+  const t={v:'select',h:'hand',t:'text',p:'pen',r:'rect',o:'ellipse',a:'arrow',i:'image'}[k];
+  if(t)setTool(t);
+});
+document.addEventListener('keyup',e=>{if(e.key===' '){space=false;if(!drag||drag.mode!=='pan')vp.classList.remove('panning')}});
+addEventListener('resize',()=>render());
+
+/* Drift */
+try{chrome.webview.addEventListener('message',e=>{
+  const m=e.data||{};
+  if(m.t==='init'){if(m.accent)root.style.setProperty('--accent',matchMedia('(prefers-color-scheme: dark)').matches?m.accentDark:m.accent);if(m.fill)setFill(m.fill);accent=m}
+  else if(m.t==='capture')addCapture(m);
+  else if(m.t==='icons'){for(const f of $$('.fav.none')){const i=f.querySelector('img');f.classList.remove('none');if(i)i.src=i.src.split('?')[0]+'?'+Date.now()}}
+  else if(m.t==='rename'){if(typeof m.title==='string'&&m.title.trim()){B.title=m.title.trim();syncTitle();save();post({t:'title',id:ID,title:B.title})}}
+})}catch{}
+let accent=null;
+// The accent as picked, with white on it unless it's light enough to need black (as Windows does).
+function setFill(hex){const n=parseInt(hex.slice(1,7),16),l=c=>{c/=255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4},y=.2126*l(n>>16&255)+.7152*l(n>>8&255)+.0722*l(n&255);root.style.setProperty('--fill',hex);root.style.setProperty('--on-fill',y>.4?'#000':'#fff')}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',e=>{if(accent)root.style.setProperty('--accent',e.matches?accent.accentDark:accent.accent)});
+
+async function load(){
+  let board=null;
+  if(ID){try{const r=await fetch(`/${ID}/board.json`,{cache:'no-store'});if(r.ok)board=await r.json()}catch{}}
+  const fresh=!board||!Array.isArray(board.objs);
+  B.title=board?.title||'Untitled';
+  if(!fresh){B.objs=board.objs.filter(o=>o&&o.id&&o.t);if(board.cam&&isFinite(board.cam.z))B.cam=board.cam}
+  // Easels made before the title was a plain text had it marked (heading, and before that title:true): now it's just a text.
+  for(const o of B.objs){if(o.title===true)delete o.title;delete o.heading}
+  for(const o of B.objs){const n=parseInt(String(o.id).slice(1),36);if(n>uid)uid=n}
+  loaded=true;render();
+  post({t:'ready',id:ID});
+}
+load();
+}
+</script>
+</body>
+</html>

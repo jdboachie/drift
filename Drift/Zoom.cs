@@ -45,7 +45,7 @@ public sealed partial class MainWindow
     /// <summary>The level at the pill's end, for the tab in front, unless it's at 100%.</summary>
     private void ShowZoomChip()
     {
-        var zoom = _active?.Zoom ?? 1;
+        var zoom = _active?.ShownZoom ?? 1;
         if (!PageZoom.IsZoomed(zoom))
         {
             AddressBar.ZoomChip.Visibility = Visibility.Collapsed;

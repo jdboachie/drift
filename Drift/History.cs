@@ -147,9 +147,14 @@ internal static class History
     private static bool Worth(string? url) =>
         url is not null
         && Uri.TryCreate(url, UriKind.Absolute, out var uri)
-        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+        // Easels are in the Library's own section (Easels.cs), not history.
+        && !EaselStore.IsEaselPage(url);
 
     // Host names are safe file names, apart from the port's colon.
+    /// <summary>Where a site's icon is kept (it may not be there yet): its address's authority, as StoreIcon is given it.</summary>
+    public static string IconFileOf(string host) => IconPath(host);
+
     private static string IconPath(string host) => Path.Combine(IconFolder, host.ToLowerInvariant().Replace(':', '_') + ".png");
 
     /// <summary>Goes up with every change, so a list built from history knows it's out of date.</summary>

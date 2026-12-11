@@ -52,6 +52,13 @@
 
             <!-- At the right end the zoom and Private. -->
             <StackPanel x:Name="Tools" x:FieldModifier="internal" Grid.Column="4" HorizontalAlignment="Right" SizeChanged="{x:Bind Owner.DragLayout_SizeChanged}" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" Margin="4,0,4,0">
+                <!-- Capture (Easels.cs), on a web page, as the sidebar's address has it. -->
+                <Button x:Name="CaptureButton" x:FieldModifier="internal" Style="{StaticResource IconButtonStyle}"
+                        Width="26" Height="26" Visibility="Collapsed"
+                        ToolTipService.ToolTip="Capture" AutomationProperties.Name="Capture"
+                        Click="{x:Bind Owner.PageBarCapture_Click}">
+                    <FontIcon Glyph="&#xE722;" FontSize="13" />
+                </Button>
                 <Button x:Name="ZoomChip" x:FieldModifier="internal" Style="{StaticResource SubtleButtonStyle}"
                         Visibility="Collapsed" Height="26" MinHeight="0" MinWidth="0" Padding="6,0"
                         Click="{x:Bind Owner.PageBarZoom_Click}"

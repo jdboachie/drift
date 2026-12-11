@@ -305,6 +305,12 @@ public sealed class BrowserTab : INotifyPropertyChanged, IFolderTab
     /// <summary>The page's zoom (Chromium's own, as the page reports it; 1 is 100%).</summary>
     public double Zoom { get; set; } = 1;
 
+    /// <summary>An Easel's own zoom, the board's, as its page reports it (1 is 100%); null for any other page.</summary>
+    public double? BoardZoom { get; set; }
+
+    /// <summary>The zoom the address's chip and the page's bar show: an Easel's board's, else the page's.</summary>
+    public double ShownZoom => BoardZoom ?? Zoom;
+
     /// <summary>The colour along the page's top (0xRRGGBB), as the page last reported it, for the bar over it (PageBars.cs); null till it has.</summary>
     public uint? PageColor { get; set; }
 

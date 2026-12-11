@@ -738,13 +738,15 @@ public sealed partial class MainWindow
         Library.DownloadsPage.Visibility = page == "downloads" ? Visibility.Visible : Visibility.Collapsed;
         Library.HistoryPage.Visibility = page == "history" ? Visibility.Visible : Visibility.Collapsed;
         Library.BookmarksPage.Visibility = page == "bookmarks" ? Visibility.Visible : Visibility.Collapsed;
+        Library.EaselsPage.Visibility = page == "easels" ? Visibility.Visible : Visibility.Collapsed;
         // The filter is History's only.
         Library.FilterButton.Visibility = page == "history" ? Visibility.Visible : Visibility.Collapsed;
         if (page != "history") ShowFilterPanel(false, animate: false);
-        Library.Search.PlaceholderText = page switch { "downloads" => "Search downloads", "bookmarks" => "Search bookmarks", _ => "Search history" };
+        Library.Search.PlaceholderText = page switch { "downloads" => "Search downloads", "bookmarks" => "Search bookmarks", "easels" => "Search Easels", _ => "Search history" };
         ShowRailItem(Library.BookmarksTab, Library.BookmarksGlyph, page == "bookmarks");
         ShowRailItem(Library.DownloadsTab, Library.DownloadsGlyph, page == "downloads");
         ShowRailItem(Library.HistoryTab, Library.HistoryGlyph, page == "history");
+        ShowRailItem(Library.EaselsTab, Library.EaselsGlyph, page == "easels");
         // Switching section is instant, as in Zen; a search doesn't carry over.
         if (changed && Library.Search.Text.Length > 0) Library.Search.Text = "";
         else RefreshLibraryPage();
@@ -764,6 +766,7 @@ public sealed partial class MainWindow
     {
         if (_libraryPage == "downloads") RefreshDownloads();
         else if (_libraryPage == "bookmarks") ShowLibraryBookmarks();
+        else if (_libraryPage == "easels") ShowLibraryEasels();
         else ShowLibraryHistory();
     }
 

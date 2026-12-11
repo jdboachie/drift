@@ -76,6 +76,16 @@ public sealed partial class MainWindow
         if (_closedTabs.Count > 0) yield return new("Reopen Closed Tab", "", ReopenClosedTab, ShortcutId: "reopen", Keywords: ["last", "undo"]);
         if (Tabs.Count > 0) yield return new("Clear Tabs", "", ClearTabs, Keywords: ["close", "all", "today"]);
         yield return new("New Tab Group", "", () => NewFolder(null), ShortcutId: "folder", Keywords: ["folder"]);
+        // ── Easels (Easels.cs) ──
+        if (!_private)
+        {
+            yield return new("New Easel", "\uEE56", NewEasel, ShortcutId: "easel", Keywords: ["whiteboard", "board", "canvas", "draw"]);
+            if (tab is not null && CanCapture(tab.Url))
+                yield return new("Capture", "\uE722", () => _ = CaptureAsync(), ShortcutId: "capture", Keywords: ["screenshot", "clip", "easel", "snip"]);
+            foreach (var easel in EaselStore.List(EaselRootShown))
+                yield return new("Open", "\uEE56", () => OpenEasel(easel.Id, easel.Title), Target: easel.Title, Keywords: ["easel", "whiteboard"]);
+            yield return new("Easels", "\uEE56", () => ToggleLibrary("easels"), Keywords: ["library", "whiteboards"]);
+        }
         foreach (var folder in _folderTree.AllFolders.ToList())
             yield return new("Open", "", () => OpenFolder(folder), Target: folder.Path, Keywords: ["group", "folder", "show", "expand"]);
 
@@ -98,7 +108,7 @@ public sealed partial class MainWindow
             yield return new("Find on Page", "", () => SendPageKeys(VkControl, VkF), Keywords: ["search", "text"]);
             yield return new("Zoom In", "", () => SendPageKeys(VkControl, VkPlus), Keywords: ["bigger", "larger"]);
             yield return new("Zoom Out", "", () => SendPageKeys(VkControl, VkMinus), Keywords: ["smaller"]);
-            if (Math.Abs(tab.Zoom - 1) > 0.01) yield return new("Actual Size", "", ResetZoom, Keywords: ["zoom", "reset", "100"]);
+            if (Math.Abs(tab.ShownZoom - 1) > 0.01) yield return new("Actual Size", "", ResetZoom, Keywords: ["zoom", "reset", "100"]);
             yield return new("Print", "", () => core!.ShowPrintUI(CoreWebView2PrintDialogKind.Browser));
             yield return new("Save Page As", "", () => _ = SavePageAsync(core!), Keywords: ["download"]);
             yield return new("Developer Tools", "", () => core!.OpenDevToolsWindow(), Keywords: ["devtools", "inspect", "console"]);

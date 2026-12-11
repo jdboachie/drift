@@ -419,6 +419,10 @@
                         <MenuFlyoutItem x:Name="ProfileNewFolderItem" Text="New tab group" Click="NewFolder_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8B7;" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
+                        <!-- A whiteboard in a pinned tab (Easels.cs). -->
+                        <MenuFlyoutItem x:Name="ProfileNewEaselItem" Text="New Easel" Click="NewEasel_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEE56;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
                         <MenuFlyoutSubItem x:Name="ProfileLiveFolderItem" Text="New live folder">
                             <MenuFlyoutSubItem.Icon><FontIcon Glyph="&#xE8F4;" /></MenuFlyoutSubItem.Icon>
                             <MenuFlyoutItem x:Name="ProfileGitHubItem" Text="GitHub pull requests" Click="NewPullsFolder_Click" />
@@ -569,6 +573,10 @@
                         </MenuFlyoutItem>
                         <MenuFlyoutItem x:Name="PlusNewFolderItem" Text="New tab group" Click="NewFolder_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8B7;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <!-- A whiteboard in a pinned tab (Easels.cs). -->
+                        <MenuFlyoutItem x:Name="PlusNewEaselItem" Text="New Easel" Click="NewEasel_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEE56;" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
                         <!-- A live folder keeps itself filled from somewhere (LiveFolders.cs). -->
                         <MenuFlyoutSubItem x:Name="PlusLiveFolderItem" Text="New live folder">
@@ -736,6 +744,12 @@
 
         <!-- Ctrl+Shift+C: says the link was copied, at the foot of the page, for a moment. -->
         <local:Toast x:Name="CopiedToast" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,8,28" />
+
+        <!-- A capture added to an Easel, with Open; or copied (Easels.cs). -->
+        <local:Toast x:Name="CaptureToast" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,8,28" />
+
+        <!-- A capture on its way into its Easel: the picture flies from the page to the Easel's row (FlyCapture, Easels.cs). -->
+        <Canvas x:Name="FlyLayer" Grid.ColumnSpan="2" IsHitTestVisible="False" />
 
         <!-- After a first press of the window's close button, or Alt+F4: a second closes (Confirm.cs). -->
         <local:Toast x:Name="CloseAgainHint" Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,40,8,0"

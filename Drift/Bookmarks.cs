@@ -34,7 +34,7 @@ public sealed partial class MainWindow
     private bool _bookmarkEditorOpen;
 
     private static bool CanBookmark(string? url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" or "file";
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" or "file" && !EaselStore.IsEaselPage(url);
 
     /// <summary>Ctrl+D: saves the page in front, or for one already saved, opens its editor.</summary>
     private void BookmarkCurrent()

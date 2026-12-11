@@ -32,6 +32,13 @@ miss it. Items marked "check" haven't been confirmed in Drift.
 - **Folders**, as Arc does them: nested, collapsible, draggable, between Essentials and pinned tabs.
   Not yet from Arc: a closed folder's preview on hover, folder icons (emoji), selecting several
   tabs to move or make a folder from at once, and Duplicate.
+- **Easels** (Arc's, on an infinite board; Easels.cs, Assets/Easel/index.html): New Easel (+ menu, command bar,
+  Ctrl+Shift+E) opens a pinned tab named Untitled, an empty board, renamed as any tab is. Text, pictures
+  (the picture tool, paste, drop), ellipses, rectangles, arrows and the pen, with colours and fonts in a bar over the
+  selection, snapping to others' edges and centres, undo, and zoom (Ctrl+wheel, the magnifier for the whole Easel).
+  Capture (the camera on a web page's address, Ctrl+Shift+2): click what's picked out or drag over the page, then
+  Add to Easel (the last one on Enter), New Easel, Copy or Retake; a capture links to its page (Peek on double-click).
+  The Library's Easels list them all. Each Profile keeps its own, in %LOCALAPPDATA%\Drift\Easels.
 
 ## Missing
 
@@ -109,6 +116,14 @@ miss it. Items marked "check" haven't been confirmed in Drift.
   Peek opening into a lower page, and switching a split between side by side and stacked.
   With it, Zen's grid for four pages (two over two). Splits of up to four side by side are done.
 
+- **More for Easels**, left out of the first build (2026-12-10):
+  - *Share links* (private, view-only, edit) and editing together: Arc's need a server, which Drift doesn't have.
+    Export (PNG) was left out at the user's word ("no export, please").
+  - *Live Captures*, which keep playing or refreshing on the Easel: a page shown on the Easel itself, which sites stop
+    with X-Frame-Options and CSP (to try: taking those headers off for the Easel's own requests through DevTools'
+    Fetch) or by keeping their cookies from other sites. Needs a spike first.
+  - *Edit* before adding (marking up a capture), *Full Page Capture*, and *Save to Library* from the capture menu.
+  - *Highlighted text dragged in from another tab* works through the page's drop; untested across a split.
 - **Tabs on top**, the rest of Dia's top bar: with the page bars on (Settings › General › Layout),
   the tabs in a row along the top instead of the sidebar. Left out when the page bars were built
   (2026-12-07), which keep the tabs in the sidebar.

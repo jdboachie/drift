@@ -87,6 +87,8 @@ public sealed partial class MainWindow : Window
               const post = window.chrome.webview.postMessage.bind(window.chrome.webview);
               const token = '__TOKEN__';
               const shortcuts = [__KEYS__];
+              // An Easel's own keys (Easels.cs): Ctrl+D duplicates there, rather than bookmarking.
+              const own = location.origin === 'https://easel.drift.example' ? [[68, true, false, false]] : [];
               const linkOf = (e) => e.composedPath().find((n) => n instanceof Element && n.matches('a[href], area[href]'));
               // The link's box goes with the press (the line of it pressed, for a link that wraps), for Peek to grow from.
               const boxOf = (link, x, y) => [...link.getClientRects()].find((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) || link.getBoundingClientRect();
@@ -125,6 +127,7 @@ public sealed partial class MainWindow : Window
                 const fn = e.keyCode >= 112 && e.keyCode <= 123;
                 if (!e.ctrlKey && !e.altKey && !fn) return;
                 if (e.key === 'Control' || e.key === 'Alt' || e.key === 'Shift') return;
+                if (own.some((k) => k[0] === e.keyCode && k[1] === e.ctrlKey && k[2] === e.shiftKey && k[3] === e.altKey)) return;
                 if (shortcuts.some((k) => k[0] === e.keyCode && k[1] === e.ctrlKey && k[2] === e.shiftKey && k[3] === e.altKey)) {
                   e.preventDefault(); e.stopPropagation();
                 }
@@ -965,6 +968,8 @@ public sealed partial class MainWindow : Window
         else if (profile.IsEngineDefault) Extensions.Attach(core.Profile);
         else Extensions.AttachOther(core.Profile);
         Downloads.UseProfile(core.Profile);
+        // The Profile's Easels, at easel.drift.example, for its Easel tabs (Easels.cs).
+        ServeEasels(core, profile);
         // Draw, Erase, Highlight and Add text in PDFs (PdfTools.cs): watching from the window's first page on.
         (_pdfTools ??= new PdfTools(WinRT.Interop.WindowNative.GetWindowHandle(this), _private)).Start();
         core.DownloadStarting += (_, e) =>
@@ -1141,6 +1146,9 @@ public sealed partial class MainWindow : Window
         };
         core.HistoryChanged += (_, _) => { if (tab == _active) UpdateChrome(); else ShowPageBarOf(tab); };
         core.WebMessageReceived += (_, e) => OnWebMessage(e, tab);
+        // An Easel's page (Easels.cs): its saving, pictures and links; until it's ready again, captures wait for it.
+        core.WebMessageReceived += (_, e) => OnEaselMessage(e, tab);
+        core.NavigationStarting += (_, _) => _easelPages.Remove(core);
         core.ContextMenuRequested += (_, e) =>
         {
             PictureInPictureItem(core, e, tab);
@@ -2648,6 +2656,8 @@ public sealed partial class MainWindow : Window
         ShowLoadButton();
 
         var address = DisplayUrl(core?.Source);
+        // An Easel shows its name, as its tab does.
+        if (_active is not null && EaselStore.IdOf(_active.Url) is not null) address = _active.Title;
         AddressBar.Text.Text = address.Length > 0 ? address : "Search or Enter URL";
         if (address.Length > 0) AddressBar.Text.ClearValue(TextBlock.ForegroundProperty);
         else AddressBar.Text.Foreground = (Brush)Application.Current.Resources["DriftSecondaryTextBrush"];
@@ -2657,6 +2667,7 @@ public sealed partial class MainWindow : Window
         Title = _active is null ? app : $"{_active.Title} – {app}";
         ShowSiteSecurity();
         ShowZoomChip();
+        ShowCaptureButton();
         ShowCrash();
         ShowPageBars();
     }
@@ -2816,6 +2827,12 @@ public sealed partial class MainWindow : Window
                 break;
             case "settings":
                 SettingsWindow.Open(this);
+                break;
+            case "easel":
+                NewEasel();
+                break;
+            case "capture":
+                _ = CaptureAsync();
                 break;
         }
     }
@@ -3253,7 +3270,7 @@ public sealed partial class MainWindow : Window
     private SiteSecurity SecurityOf(Uri? uri, BrowserTab? tab = null)
     {
         tab ??= _active;
-        if (uri is null) return SiteSecurity.None;
+        if (uri is null || EaselStore.IsEaselPage(uri.AbsoluteUri)) return SiteSecurity.None;
         if (uri.Scheme == Uri.UriSchemeHttps)
             return string.Equals(tab?.CertificateErrorHost, uri.Host, StringComparison.OrdinalIgnoreCase)
                 ? SiteSecurity.BadCertificate : SiteSecurity.Secure;
@@ -3326,7 +3343,8 @@ public sealed partial class MainWindow : Window
     private bool CopyCurrentLink()
     {
         var core = IsPeekShown ? _peekView?.CoreWebView2 : _active?.View.CoreWebView2;
-        if (core?.Source is not { Length: > 0 } url || url == "about:blank") return false;
+        // An Easel's address only works in this Drift, so there's no link to give.
+        if (core?.Source is not { Length: > 0 } url || url == "about:blank" || EaselStore.IsEaselPage(url)) return false;
         var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
         data.SetText(url);
         try

@@ -87,6 +87,17 @@
                 Background="{ThemeResource DriftPrivateBadgeBrush}">
             <TextBlock Text="Private" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource DriftPrivateBadgeTextBrush}" />
         </Border>
+        <!-- Capture (Easels.cs), on a web page: what's taken goes to an Easel. Always there on such a page, as Arc's camera is. -->
+        <Button x:Name="CaptureButton" x:FieldModifier="internal"
+                Width="26" Height="26"
+                VerticalAlignment="Center"
+                Style="{StaticResource IconButtonStyle}"
+                Visibility="Collapsed"
+                ToolTipService.ToolTip="Capture"
+                AutomationProperties.Name="Capture"
+                Click="{x:Bind Owner.CaptureButton_Click}">
+            <FontIcon Glyph="&#xE722;" FontSize="13" />
+        </Button>
         <!-- Copy link and site settings (whether it's secure, permissions, site data), Arc-style: only
              there while the pointer is in the sidebar (ShowSiteSettingsButton); otherwise they take no room. -->
         <Button x:Name="CopyLinkButton" x:FieldModifier="internal"

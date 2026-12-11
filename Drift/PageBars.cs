@@ -151,10 +151,17 @@ public sealed partial class MainWindow
         if (last) bar.WindowButtons.ShowMaximized(maximized);
 
         var security = SecurityOf(tab?.Crash == TabCrash.None && Uri.TryCreate(tab.Url, UriKind.Absolute, out var uri) ? uri : null, tab);
-        FillPageBar(bar, core, core?.Source ?? tab?.Url, tab?.Title, tab?.Load.IsLoading == true, tab?.PageColor, tab?.Zoom ?? 1, security);
+        FillPageBar(bar, core, core?.Source ?? tab?.Url, tab?.Title, tab?.Load.IsLoading == true, tab?.PageColor, tab?.ShownZoom ?? 1, security);
         bar.PrivateBadge.Visibility = _private ? Visibility.Visible : Visibility.Collapsed;
+        bar.CaptureButton.Visibility = !_private && core is not null && CanCapture(tab!.Url) ? Visibility.Visible : Visibility.Collapsed;
         ShowPageBarTools(bar);
         bar.Lane.InvalidateMeasure();
+    }
+
+    /// <summary>Capture on a page's bar: that page, brought forward.</summary>
+    internal void PageBarCapture_Click(object sender, RoutedEventArgs e)
+    {
+        if (BringForward(sender) is not null) _ = CaptureAsync();
     }
 
     /// <summary>Peek's bar, from its page: as a page's, with its own buttons at the end instead of the window's.</summary>
@@ -172,6 +179,7 @@ public sealed partial class MainWindow
         FillPageBar(bar, core, url, title, _peekLoading, _peekColor, _peekZoom, security);
         // Private shows on the page's own bar; copy link and site settings are a tab's.
         bar.PrivateBadge.Visibility = Visibility.Collapsed;
+        bar.CaptureButton.Visibility = Visibility.Collapsed;
         bar.HasSite = false;
         ShowPageBarTools(bar);
         bar.Lane.InvalidateMeasure();
@@ -204,6 +212,8 @@ public sealed partial class MainWindow
         // the command bar, once the address is clicked, as Arc has it (a tooltip with it, then the URL in the bar's place
         // on hover, were tried 2026-12-07).
         var (site, title) = PageBar.Address(url, pageTitle);
+        // An Easel (Easels.cs): its name alone, as its tab shows it.
+        if (EaselStore.IdOf(url) is not null) (site, title) = (string.IsNullOrWhiteSpace(pageTitle) ? "Untitled" : pageTitle, null);
         if (site is not null)
         {
             bar.SiteRun.Text = site;

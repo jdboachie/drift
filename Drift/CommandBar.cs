@@ -103,7 +103,9 @@ public sealed partial class MainWindow
     /// </param>
     private void OpenCommandBar(bool newTab, bool animate)
     {
-        if (_active is null) newTab = true;
+        // An Easel's address is Drift's own, not one to edit, and typing over it would turn the Easel's tab
+        // into a web page: from an Easel, what you type opens in a new tab.
+        if (_active is null || IsEasel(_active)) newTab = true;
         var wasOpen = _commandBarOpen;
         if (wasOpen && newTab == _commandNewTab)
         {
@@ -496,7 +498,7 @@ public sealed partial class MainWindow
         var scores = new Dictionary<string, (double Score, string Root)>(StringComparer.OrdinalIgnoreCase);
         void Consider(string url, double weight)
         {
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") || EaselStore.IsEaselPage(url)) return;
             var site = SiteOf(url)!;
             if (site.Length <= lower.Length || !site.StartsWith(lower, StringComparison.Ordinal)) return;
             var root = $"{uri.Scheme}://{uri.Authority}/";
@@ -531,7 +533,8 @@ public sealed partial class MainWindow
         {
             Kind = CommandKind.Tab,
             Title = tab.Title,
-            Detail = string.IsNullOrEmpty(url) || url == "about:blank" ? null : url,
+            // An Easel's address is Drift's own and says nothing: just its name.
+            Detail = string.IsNullOrEmpty(url) || url == "about:blank" || EaselStore.IsEaselPage(url) ? null : url,
             Tab = tab,
         };
     }

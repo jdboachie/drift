@@ -48,6 +48,14 @@
                         <TextBlock Text="History" FontSize="11" HorizontalAlignment="Center" />
                     </StackPanel>
                 </Button>
+                <Button x:Name="EaselsTab" x:FieldModifier="internal" Tag="easels" Click="{x:Bind Owner.LibraryTab_Click}"
+                        Style="{StaticResource SubtleButtonStyle}" Width="64" Height="58" Padding="0" CornerRadius="8"
+                        HorizontalAlignment="Center" AutomationProperties.Name="Easels">
+                    <StackPanel Spacing="4">
+                        <FontIcon x:Name="EaselsGlyph" x:FieldModifier="internal" Glyph="&#xEE56;" FontSize="18" />
+                        <TextBlock Text="Easels" FontSize="11" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Button>
             </StackPanel>
             <Button Grid.Row="1" Width="40" Height="40" Style="{StaticResource IconButtonStyle}"
                     HorizontalAlignment="Left" Click="{x:Bind Owner.LibraryBack_Click}"
@@ -221,6 +229,14 @@
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
+            <!-- Easels (Easels.cs): every one in the Profile, its tab open or not. -->
+            <ScrollViewer x:Name="EaselsPage" x:FieldModifier="internal" Grid.Row="1" Visibility="Collapsed" Margin="-4,0,0,0">
+                <StackPanel Padding="0,0,8,8">
+                    <StackPanel x:Name="EaselList" x:FieldModifier="internal" />
+                    <TextBlock x:Name="EaselsEmpty" x:FieldModifier="internal" FontSize="13" Margin="4" Visibility="Collapsed" TextWrapping="Wrap"
+                               Foreground="{ThemeResource DriftSecondaryTextBrush}" />
+                </StackPanel>
+            </ScrollViewer>
             <ScrollViewer x:Name="HistoryPage" x:FieldModifier="internal" Grid.Row="1" Visibility="Collapsed" Margin="-4,0,0,0">
                 <StackPanel Padding="0,0,8,8">
                     <!-- Builds only the rows on screen (HistoryRows), so a long history opens at once. -->

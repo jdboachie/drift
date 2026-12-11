@@ -420,6 +420,7 @@ public sealed partial class MainWindow
         if (!tab.IsRenaming) return;
         tab.IsRenaming = false;
         if (name is null) return;
+        if (RenameEasel(tab, name)) return;
         tab.Name = string.IsNullOrWhiteSpace(name) || name.Trim() == tab.PageTitle ? null : name;
         SaveSessionSoon();
     }
